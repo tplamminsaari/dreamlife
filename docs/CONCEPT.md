@@ -52,3 +52,9 @@ Each destination has its own top app bar with contextual actions, so the bottom 
 - YouTube: top app bar with an add-channel action. A list of the latest videos from added channels; tapping a video opens it in the YouTube app.
 
 Data management (export/import to Google Drive) and settings live in the overflow menu of the top app bar, keeping the three main destinations focused on their content.
+
+h2. Technical requirements
+
+Drealife is an android app. Since it doesn't have any special API requirements, it supports Androids starting from Android 10. It will be written using Kotlin.
+
+The app should dynamically switch between portrait and landscape modes.
