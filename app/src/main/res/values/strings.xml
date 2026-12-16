@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Dreamlife</string>
+    <string name="nav_visionboard">Visionboard</string>
+    <string name="nav_journaling">Journaling</string>
+    <string name="nav_youtube">YouTube</string>
+    <string name="visionboard_placeholder">Visionboard canvas</string>
+    <string name="journaling_placeholder">Journal cards</string>
+    <string name="youtube_placeholder">Latest videos</string>
+</resources>
