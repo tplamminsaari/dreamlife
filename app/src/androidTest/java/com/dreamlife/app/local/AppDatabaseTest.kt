@@ -215,7 +215,7 @@ class AppDatabaseTest {
 
     @Test
     fun youtubeChannel_upsert_differentUuidSameChannelId_isNoOp() = runBlocking {
-        // Documents EntityUpsertAdapter behaviour: the INSERT violates the unique index on
+        // Documents Room's upsert-adapter behaviour: the INSERT violates the unique index on
         // channelId, the UPDATE fallback matches no PK, so nothing changes and no exception
         // is thrown. ChannelsRepository.upsertChannel avoids this by reusing the existing UUID.
         val original = YoutubeChannel(id = "uuid-1", channelId = "UCdup", title = "First")
@@ -332,13 +332,18 @@ class AppDatabaseTest {
 
     @Test
     fun cachedVideo_upsert_unknownChannel_throwsFkViolation() = runBlocking {
-        // Non-uniqueness SQLException is rethrown by EntityUpsertAdapter (no update fallback).
+        // Non-uniqueness constraint violations are rethrown by Room's upsert adapter
+        // (no update fallback). Catch the broad SQLException and check the message so the
+        // test survives driver changes.
         val video = CachedVideo(channelId = "UCmissing", videoId = "v1", title = "Video", thumbnailUrl = "url", publishedAt = 1000L)
         try {
             cachedVideoDao.upsert(video)
-            throw AssertionError("Expected SQLiteConstraintException for FK violation")
-        } catch (expected: android.database.sqlite.SQLiteConstraintException) {
-            // expected
+            throw AssertionError("Expected SQLException for FK violation")
+        } catch (expected: android.database.SQLException) {
+            assertTrue(
+                "Expected FK violation message, got: ${expected.message}",
+                expected.message?.contains("FOREIGN KEY", ignoreCase = true) == true
+            )
         }
         assertTrue(cachedVideoDao.getAll().first().isEmpty())
     }

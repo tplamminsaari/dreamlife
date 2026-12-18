@@ -1,17 +1,25 @@
 package com.dreamlife.app.repository
 
-import com.dreamlife.app.local.dao.CachedVideoDao
-import com.dreamlife.app.local.dao.YoutubeChannelDao
+import androidx.room.withTransaction
+import com.dreamlife.app.local.AppDatabase
 import com.dreamlife.app.local.entity.CachedVideo
 import com.dreamlife.app.local.entity.YoutubeChannel
 import kotlinx.coroutines.flow.Flow
 
-class ChannelsRepository(
-    private val channelDao: YoutubeChannelDao,
-    private val videoDao: CachedVideoDao
-) {
-    // Channel operations. "Uuid" methods take the local UUID PK; "ChannelId"/"VideoId"
-    // methods take the YouTube-side id. The two are not interchangeable.
+/**
+ * Gateway to the channels/videos tables. Multi-step operations run inside
+ * [AppDatabase.withTransaction] so the read-then-write upsert logic is atomic with
+ * respect to other writers (e.g. a WorkManager refresh racing a user deleting a channel).
+ *
+ * "Uuid" methods take the local UUID PK; "ChannelId"/"VideoId" methods take the
+ * YouTube-side id. The two are not interchangeable.
+ */
+class ChannelsRepository(private val db: AppDatabase) {
+
+    private val channelDao get() = db.youtubeChannelDao()
+    private val videoDao get() = db.cachedVideoDao()
+
+    // Channel operations
 
     fun getAllChannels(): Flow<List<YoutubeChannel>> = channelDao.getAll()
 
@@ -25,12 +33,18 @@ class ChannelsRepository(
      * already known, so the unique index is never violated and the UUID stays stable
      * for export/import.
      */
-    suspend fun upsertChannel(channel: YoutubeChannel) {
+    suspend fun upsertChannel(channel: YoutubeChannel) = db.withTransaction {
+        upsertChannelInTransaction(channel)
+    }
+
+    suspend fun upsertChannels(channels: List<YoutubeChannel>) = db.withTransaction {
+        channels.forEach { upsertChannelInTransaction(it) }
+    }
+
+    private suspend fun upsertChannelInTransaction(channel: YoutubeChannel) {
         val existing = channelDao.getByChannelId(channel.channelId)
         channelDao.upsert(if (existing != null) channel.copy(id = existing.id) else channel)
     }
-
-    suspend fun upsertChannels(channels: List<YoutubeChannel>) = channelDao.upsertAll(channels)
 
     suspend fun updateChannel(channel: YoutubeChannel) = channelDao.update(channel)
 
@@ -57,14 +71,24 @@ class ChannelsRepository(
     /**
      * Inserts or updates a cached video, reusing the existing row's UUID when the
      * videoId is already cached so the unique index is never violated.
+     *
+     * Videos whose [CachedVideo.channelId] has no matching channel row are skipped:
+     * a refresh racing a channel deletion must not crash, and a deleted channel's
+     * videos must not be re-cached. Import flows must upsert channels before videos.
      */
-    suspend fun upsertVideo(video: CachedVideo) {
+    suspend fun upsertVideo(video: CachedVideo) = db.withTransaction {
+        upsertVideoInTransaction(video)
+    }
+
+    suspend fun upsertVideos(videos: List<CachedVideo>) = db.withTransaction {
+        videos.forEach { upsertVideoInTransaction(it) }
+    }
+
+    private suspend fun upsertVideoInTransaction(video: CachedVideo) {
+        if (channelDao.getByChannelId(video.channelId) == null) return
         val existing = videoDao.getByVideoId(video.videoId)
         videoDao.upsert(if (existing != null) video.copy(id = existing.id) else video)
     }
-
-    suspend fun upsertVideos(videos: List<CachedVideo>) =
-        videos.forEach { upsertVideo(it) }
 
     suspend fun updateVideo(video: CachedVideo) = videoDao.update(video)
 

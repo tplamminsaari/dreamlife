@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "28745c6ce18c6e7e31cf772eb3ea0ac9",
+    "identityHash": "0be1884483bfc01bcbd826ddfdddfd82",
     "entities": [
       {
         "tableName": "board_items",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `type` TEXT NOT NULL, `sourceUri` TEXT, `text` TEXT, `offsetX` REAL NOT NULL, `offsetY` REAL NOT NULL, `rotation` REAL NOT NULL, `scale` REAL NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `type` TEXT NOT NULL, `sourceUri` TEXT, `text` TEXT, `offsetX` REAL NOT NULL, `offsetY` REAL NOT NULL, `rotation` REAL NOT NULL, `scale` REAL NOT NULL, `zIndex` REAL NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -23,12 +23,14 @@
           {
             "fieldPath": "sourceUri",
             "columnName": "sourceUri",
-            "affinity": "TEXT"
+            "affinity": "TEXT",
+            "notNull": false
           },
           {
             "fieldPath": "text",
             "columnName": "text",
-            "affinity": "TEXT"
+            "affinity": "TEXT",
+            "notNull": false
           },
           {
             "fieldPath": "offsetX",
@@ -53,6 +55,12 @@
             "columnName": "scale",
             "affinity": "REAL",
             "notNull": true
+          },
+          {
+            "fieldPath": "zIndex",
+            "columnName": "zIndex",
+            "affinity": "REAL",
+            "notNull": true
           }
         ],
         "primaryKey": {
@@ -60,7 +68,9 @@
           "columnNames": [
             "id"
           ]
-        }
+        },
+        "indices": [],
+        "foreignKeys": []
       },
       {
         "tableName": "journal_entries",
@@ -101,7 +111,8 @@
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_journal_entries_createdAt` ON `${TABLE_NAME}` (`createdAt`)"
           }
-        ]
+        ],
+        "foreignKeys": []
       },
       {
         "tableName": "youtube_channels",
@@ -142,7 +153,8 @@
             "orders": [],
             "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_youtube_channels_channelId` ON `${TABLE_NAME}` (`channelId`)"
           }
-        ]
+        ],
+        "foreignKeys": []
       },
       {
         "tableName": "cached_videos",
@@ -226,9 +238,10 @@
         ]
       }
     ],
+    "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '28745c6ce18c6e7e31cf772eb3ea0ac9')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '0be1884483bfc01bcbd826ddfdddfd82')"
     ]
   }
 }

@@ -10,7 +10,7 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface BoardItemDao {
-    @Query("SELECT * FROM board_items ORDER BY rowid")
+    @Query("SELECT * FROM board_items ORDER BY zIndex, rowid")
     fun getAll(): Flow<List<BoardItem>>
 
     @Query("SELECT * FROM board_items WHERE id = :id")

@@ -26,6 +26,6 @@ class DreamlifeApplication : Application() {
     }
 
     val channelsRepository: ChannelsRepository by lazy {
-        ChannelsRepository(database.youtubeChannelDao(), database.cachedVideoDao())
+        ChannelsRepository(database)
     }
 }

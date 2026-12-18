@@ -10,10 +10,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface CachedVideoDao {
-    @Query("SELECT * FROM cached_videos ORDER BY publishedAt DESC")
+    @Query("SELECT * FROM cached_videos ORDER BY publishedAt DESC, videoId")
     fun getAll(): Flow<List<CachedVideo>>
 
-    @Query("SELECT * FROM cached_videos WHERE channelId = :channelId ORDER BY publishedAt DESC")
+    @Query("SELECT * FROM cached_videos WHERE channelId = :channelId ORDER BY publishedAt DESC, videoId")
     fun getForChannel(channelId: String): Flow<List<CachedVideo>>
 
     @Query("SELECT * FROM cached_videos WHERE id = :id")
@@ -22,7 +22,7 @@ interface CachedVideoDao {
     @Query("SELECT * FROM cached_videos WHERE videoId = :videoId")
     suspend fun getByVideoId(videoId: String): CachedVideo?
 
-    @Query("SELECT * FROM cached_videos WHERE publishedAt >= :since ORDER BY publishedAt DESC")
+    @Query("SELECT * FROM cached_videos WHERE publishedAt >= :since ORDER BY publishedAt DESC, videoId")
     fun getPublishedSince(since: Long): Flow<List<CachedVideo>>
 
     /**

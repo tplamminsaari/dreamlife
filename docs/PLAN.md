@@ -109,6 +109,7 @@ classDiagram
     +Float offsetX, offsetY
     +Float rotation
     +Float scale
+    +Float zIndex
   }
   class JournalEntry {
     +UUID id

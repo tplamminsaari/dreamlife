@@ -4,6 +4,10 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import java.util.UUID
 
+/**
+ * Persisted as the enum constant name. Renaming or removing a constant breaks reads of
+ * existing rows and imported data — add new constants instead of renaming.
+ */
 enum class BoardItemType {
     IMAGE,
     SHAPE,
@@ -26,5 +30,7 @@ data class BoardItem(
     val offsetX: Float = 0f,
     val offsetY: Float = 0f,
     val rotation: Float = 0f,
-    val scale: Float = 1f
+    val scale: Float = 1f,
+    /** Stacking order for overlapping items; matches Compose Modifier.zIndex. */
+    val zIndex: Float = 0f
 )

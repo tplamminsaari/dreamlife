@@ -40,15 +40,6 @@ android {
     buildFeatures {
         compose = true
     }
-    ksp {
-        arg("room.schemaLocation", "$projectDir/schemas")
-    }
-    sourceSets {
-        // Exported Room schemas, needed on the androidTest classpath for MigrationTestHelper.
-        getByName("androidTest") {
-            assets.srcDir("$projectDir/schemas")
-        }
-    }
     testOptions {
         unitTests {
             isIncludeAndroidResources = true
@@ -84,5 +75,8 @@ dependencies {
     androidTestImplementation(libs.androidx.espresso.core)
     androidTestImplementation(platform(libs.androidx.compose.bom))
     androidTestImplementation(libs.androidx.ui.test.junit4)
-    androidTestImplementation(libs.androidx.room.testing)
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
