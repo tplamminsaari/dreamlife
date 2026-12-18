@@ -1,27 +1,26 @@
-package com.dreamlife.app.data.local.dao
+package com.dreamlife.app.local.dao
 
 import androidx.room.Dao
 import androidx.room.Delete
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import androidx.room.Update
-import com.dreamlife.app.data.local.entity.BoardItem
+import com.dreamlife.app.local.entity.BoardItem
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface BoardItemDao {
-    @Query("SELECT * FROM board_items")
+    @Query("SELECT * FROM board_items ORDER BY rowid")
     fun getAll(): Flow<List<BoardItem>>
 
     @Query("SELECT * FROM board_items WHERE id = :id")
     suspend fun getById(id: String): BoardItem?
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(item: BoardItem)
+    @Upsert
+    suspend fun upsert(item: BoardItem)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAll(items: List<BoardItem>)
+    @Upsert
+    suspend fun upsertAll(items: List<BoardItem>)
 
     @Update
     suspend fun update(item: BoardItem)

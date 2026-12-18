@@ -1,12 +1,11 @@
-package com.dreamlife.app.data.local.dao
+package com.dreamlife.app.local.dao
 
 import androidx.room.Dao
 import androidx.room.Delete
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import androidx.room.Update
-import com.dreamlife.app.data.local.entity.CachedVideo
+import com.dreamlife.app.local.entity.CachedVideo
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -26,11 +25,17 @@ interface CachedVideoDao {
     @Query("SELECT * FROM cached_videos WHERE publishedAt >= :since ORDER BY publishedAt DESC")
     fun getPublishedSince(since: Long): Flow<List<CachedVideo>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(video: CachedVideo)
+    /**
+     * Insert-or-update keyed on the UUID [CachedVideo.id]. The unique index on
+     * [CachedVideo.videoId] prevents duplicate cache rows; inserting a different UUID
+     * with an existing [CachedVideo.videoId] is a no-op (update fallback matches no PK).
+     * Refresh logic should check [getByVideoId] and reuse the existing UUID.
+     */
+    @Upsert
+    suspend fun upsert(video: CachedVideo)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAll(videos: List<CachedVideo>)
+    @Upsert
+    suspend fun upsertAll(videos: List<CachedVideo>)
 
     @Update
     suspend fun update(video: CachedVideo)

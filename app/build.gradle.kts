@@ -43,6 +43,12 @@ android {
     ksp {
         arg("room.schemaLocation", "$projectDir/schemas")
     }
+    sourceSets {
+        // Exported Room schemas, needed on the androidTest classpath for MigrationTestHelper.
+        getByName("androidTest") {
+            assets.srcDir("$projectDir/schemas")
+        }
+    }
     testOptions {
         unitTests {
             isIncludeAndroidResources = true

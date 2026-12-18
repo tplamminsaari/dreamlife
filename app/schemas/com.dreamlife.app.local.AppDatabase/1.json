@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 1,
-    "identityHash": "598d7481d50d82c0c8fae216c54e7ae0",
+    "identityHash": "28745c6ce18c6e7e31cf772eb3ea0ac9",
     "entities": [
       {
         "tableName": "board_items",
@@ -23,14 +23,12 @@
           {
             "fieldPath": "sourceUri",
             "columnName": "sourceUri",
-            "affinity": "TEXT",
-            "notNull": false
+            "affinity": "TEXT"
           },
           {
             "fieldPath": "text",
             "columnName": "text",
-            "affinity": "TEXT",
-            "notNull": false
+            "affinity": "TEXT"
           },
           {
             "fieldPath": "offsetX",
@@ -62,9 +60,7 @@
           "columnNames": [
             "id"
           ]
-        },
-        "indices": [],
-        "foreignKeys": []
+        }
       },
       {
         "tableName": "journal_entries",
@@ -95,8 +91,17 @@
             "id"
           ]
         },
-        "indices": [],
-        "foreignKeys": []
+        "indices": [
+          {
+            "name": "index_journal_entries_createdAt",
+            "unique": false,
+            "columnNames": [
+              "createdAt"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_journal_entries_createdAt` ON `${TABLE_NAME}` (`createdAt`)"
+          }
+        ]
       },
       {
         "tableName": "youtube_channels",
@@ -137,8 +142,7 @@
             "orders": [],
             "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_youtube_channels_channelId` ON `${TABLE_NAME}` (`channelId`)"
           }
-        ],
-        "foreignKeys": []
+        ]
       },
       {
         "tableName": "cached_videos",
@@ -196,6 +200,15 @@
             ],
             "orders": [],
             "createSql": "CREATE INDEX IF NOT EXISTS `index_cached_videos_channelId` ON `${TABLE_NAME}` (`channelId`)"
+          },
+          {
+            "name": "index_cached_videos_videoId",
+            "unique": true,
+            "columnNames": [
+              "videoId"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_cached_videos_videoId` ON `${TABLE_NAME}` (`videoId`)"
           }
         ],
         "foreignKeys": [
@@ -213,10 +226,9 @@
         ]
       }
     ],
-    "views": [],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '598d7481d50d82c0c8fae216c54e7ae0')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '28745c6ce18c6e7e31cf772eb3ea0ac9')"
     ]
   }
 }

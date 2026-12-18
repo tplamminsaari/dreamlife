@@ -1,4 +1,4 @@
-package com.dreamlife.app.data.local.entity
+package com.dreamlife.app.local.entity
 
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -16,7 +16,10 @@ import java.util.UUID
             onDelete = ForeignKey.CASCADE
         )
     ],
-    indices = [Index(value = ["channelId"])]
+    indices = [
+        Index(value = ["channelId"]),
+        Index(value = ["videoId"], unique = true)
+    ]
 )
 data class CachedVideo(
     @PrimaryKey

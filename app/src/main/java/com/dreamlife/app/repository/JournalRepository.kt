@@ -1,7 +1,7 @@
-package com.dreamlife.app.data.repository
+package com.dreamlife.app.repository
 
-import com.dreamlife.app.data.local.dao.JournalEntryDao
-import com.dreamlife.app.data.local.entity.JournalEntry
+import com.dreamlife.app.local.dao.JournalEntryDao
+import com.dreamlife.app.local.entity.JournalEntry
 import kotlinx.coroutines.flow.Flow
 
 class JournalRepository(private val dao: JournalEntryDao) {
@@ -13,9 +13,9 @@ class JournalRepository(private val dao: JournalEntryDao) {
 
     suspend fun getEntryById(id: String): JournalEntry? = dao.getById(id)
 
-    suspend fun insertEntry(entry: JournalEntry) = dao.insert(entry)
+    suspend fun upsertEntry(entry: JournalEntry) = dao.upsert(entry)
 
-    suspend fun insertEntries(entries: List<JournalEntry>) = dao.insertAll(entries)
+    suspend fun upsertEntries(entries: List<JournalEntry>) = dao.upsertAll(entries)
 
     suspend fun updateEntry(entry: JournalEntry) = dao.update(entry)
 

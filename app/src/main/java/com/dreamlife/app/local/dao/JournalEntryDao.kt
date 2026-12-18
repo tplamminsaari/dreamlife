@@ -1,12 +1,11 @@
-package com.dreamlife.app.data.local.dao
+package com.dreamlife.app.local.dao
 
 import androidx.room.Dao
 import androidx.room.Delete
-import androidx.room.Insert
-import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Upsert
 import androidx.room.Update
-import com.dreamlife.app.data.local.entity.JournalEntry
+import com.dreamlife.app.local.entity.JournalEntry
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -20,11 +19,11 @@ interface JournalEntryDao {
     @Query("SELECT * FROM journal_entries WHERE createdAt >= :startOfDay AND createdAt < :endOfDay ORDER BY createdAt DESC")
     fun getForDay(startOfDay: Long, endOfDay: Long): Flow<List<JournalEntry>>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insert(entry: JournalEntry)
+    @Upsert
+    suspend fun upsert(entry: JournalEntry)
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertAll(entries: List<JournalEntry>)
+    @Upsert
+    suspend fun upsertAll(entries: List<JournalEntry>)
 
     @Update
     suspend fun update(entry: JournalEntry)

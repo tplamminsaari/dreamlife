@@ -2,10 +2,10 @@ package com.dreamlife.app
 
 import android.app.Application
 import androidx.room.Room
-import com.dreamlife.app.data.local.AppDatabase
-import com.dreamlife.app.data.repository.BoardRepository
-import com.dreamlife.app.data.repository.ChannelsRepository
-import com.dreamlife.app.data.repository.JournalRepository
+import com.dreamlife.app.local.AppDatabase
+import com.dreamlife.app.repository.BoardRepository
+import com.dreamlife.app.repository.ChannelsRepository
+import com.dreamlife.app.repository.JournalRepository
 
 class DreamlifeApplication : Application() {
 

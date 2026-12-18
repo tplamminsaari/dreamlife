@@ -1,7 +1,7 @@
-package com.dreamlife.app.data.repository
+package com.dreamlife.app.repository
 
-import com.dreamlife.app.data.local.dao.BoardItemDao
-import com.dreamlife.app.data.local.entity.BoardItem
+import com.dreamlife.app.local.dao.BoardItemDao
+import com.dreamlife.app.local.entity.BoardItem
 import kotlinx.coroutines.flow.Flow
 
 class BoardRepository(private val dao: BoardItemDao) {
@@ -10,9 +10,9 @@ class BoardRepository(private val dao: BoardItemDao) {
 
     suspend fun getItemById(id: String): BoardItem? = dao.getById(id)
 
-    suspend fun insertItem(item: BoardItem) = dao.insert(item)
+    suspend fun upsertItem(item: BoardItem) = dao.upsert(item)
 
-    suspend fun insertItems(items: List<BoardItem>) = dao.insertAll(items)
+    suspend fun upsertItems(items: List<BoardItem>) = dao.upsertAll(items)
 
     suspend fun updateItem(item: BoardItem) = dao.update(item)
 

@@ -1,4 +1,4 @@
-package com.dreamlife.app.data.local.entity
+package com.dreamlife.app.local.entity
 
 import androidx.room.Entity
 import androidx.room.Index

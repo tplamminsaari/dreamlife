@@ -1,4 +1,4 @@
-package com.dreamlife.app.data.local.entity
+package com.dreamlife.app.local.entity
 
 import androidx.room.Entity
 import androidx.room.PrimaryKey
@@ -16,6 +16,11 @@ data class BoardItem(
     @PrimaryKey
     val id: String = UUID.randomUUID().toString(),
     val type: BoardItemType,
+    /**
+     * For IMAGE: path of a copy in app-private storage (picked images must be copied
+     * there first — raw content:// URIs are transient and break across reboots/devices).
+     * For SHAPE/STAMP: bundled asset name. Null for TEXT.
+     */
     val sourceUri: String? = null,
     val text: String? = null,
     val offsetX: Float = 0f,
