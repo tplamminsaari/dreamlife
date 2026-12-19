@@ -6,6 +6,7 @@ import android.util.LruCache
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import com.dreamlife.app.data.ImageStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -45,11 +46,18 @@ object BoardImageLoader {
                 val longest = maxOf(info.size.width, info.size.height)
                 decoder.setTargetSampleSize(BoardImageMath.sampleSizeFor(longest))
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             null
         } ?: return@withContext null
 
         cache.put(path, bitmap)
         bitmap.asImageBitmap()
+    }
+
+    /** Drops all cached bitmaps; called from Application.onTrimMemory under pressure. */
+    fun clear() {
+        cache.evictAll()
     }
 }

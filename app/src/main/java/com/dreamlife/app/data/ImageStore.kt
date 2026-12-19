@@ -36,6 +36,9 @@ class ImageStore(context: Context) {
         if (!directory.exists() && !directory.mkdirs()) {
             throw IllegalStateException("Cannot create $directory")
         }
+        // A process kill mid-copy leaves a *.part file behind; sweep stale ones before
+        // starting a new copy (copies are user-initiated and never concurrent).
+        directory.listFiles { f -> f.name.endsWith(".part") }?.forEach { it.delete() }
         val extension = extensionFor(uri)
         val target = File(directory, "${UUID.randomUUID()}.$extension")
         val temp = File(directory, "${target.name}.part")

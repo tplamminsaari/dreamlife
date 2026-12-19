@@ -231,6 +231,22 @@ class VisionboardViewModelTest {
     }
 
     @Test
+    fun updateItemText_noOpsOnNonTextItems() = runBlocking {
+        repository.upsertItem(
+            BoardItem(id = "i1", type = BoardItemType.IMAGE, sourceUri = "/tmp/x.png")
+        )
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.updateItemText("i1", "Should not apply")
+
+        // Longer than the debounce: if the guard failed, the flush would have persisted.
+        delay(200)
+        assertNull(viewModel.items.value.first { it.id == "i1" }.text)
+        assertNull(repository.getItemById("i1")?.text)
+    }
+
+    @Test
     fun deleteSelected_removesItemAndClearsSelection() = runBlocking {
         repository.upsertItem(BoardItem(id = "b5", type = BoardItemType.TEXT, text = "Delete me"))
         val viewModel = viewModel()

@@ -81,6 +81,10 @@ import kotlinx.coroutines.withContext
 /** Package of the Gemini app; null launch intent means it is not installed. */
 private const val GEMINI_PACKAGE = "com.google.android.apps.bard"
 
+/** What the app bar needs to know about the selected item; derived so per-frame
+ *  drag updates (offset changes) do not recompose the screen body. */
+private data class SelectedItemSummary(val id: String, val type: BoardItemType, val text: String?)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun VisionboardScreen(
@@ -95,11 +99,11 @@ fun VisionboardScreen(
     val itemsState = viewModel.items.collectAsState()
     val selectedId by viewModel.selectedId.collectAsState()
     // Derived so per-frame item-drag updates (offset changes) do not recompose the
-    // whole screen body: the Triple only changes when id/type/text actually change.
+    // whole screen body: the summary only changes when id/type/text actually change.
     val selectedItem by remember {
         derivedStateOf {
             itemsState.value.firstOrNull { it.id == selectedId }
-                ?.let { Triple(it.id, it.type, it.text) }
+                ?.let { SelectedItemSummary(it.id, it.type, it.text) }
         }
     }
     val error by viewModel.error.collectAsState()
@@ -159,6 +163,10 @@ fun VisionboardScreen(
             }
             if (path != null) viewModel.addImageItem(path, density)
         }
+    }
+
+    fun showGeminiNotInstalled() {
+        Toast.makeText(context, context.getString(R.string.gemini_not_installed), Toast.LENGTH_LONG).show()
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -227,19 +235,11 @@ fun VisionboardScreen(
                                         if (intent != null) {
                                             context.startActivity(intent)
                                         } else {
-                                            Toast.makeText(
-                                                context,
-                                                context.getString(R.string.gemini_not_installed),
-                                                Toast.LENGTH_LONG
-                                            ).show()
+                                            showGeminiNotInstalled()
                                         }
                                     } catch (e: ActivityNotFoundException) {
                                         // Uninstalled between lookup and launch.
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.gemini_not_installed),
-                                            Toast.LENGTH_LONG
-                                        ).show()
+                                        showGeminiNotInstalled()
                                     }
                                 }
                             )
@@ -272,9 +272,9 @@ fun VisionboardScreen(
                             }
                         }
                     }
-                    if (selectedItem?.second == BoardItemType.TEXT) {
+                    if (selectedItem?.type == BoardItemType.TEXT) {
                         IconButton(onClick = {
-                            editText = selectedItem?.third.orEmpty()
+                            editText = selectedItem?.text.orEmpty()
                             editDialogOpen = true
                         }) {
                             Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.edit_item))
@@ -318,8 +318,14 @@ fun VisionboardScreen(
         )
     }
 
-    if (editDialogOpen && selectedItem != null) {
-        val itemId = selectedItem!!.first
+    // Selection is not saved across process death, so a restored editDialogOpen=true
+    // with no selected item must not leak the stale flag/text into the next edit.
+    LaunchedEffect(selectedItem) {
+        if (selectedItem == null) editDialogOpen = false
+    }
+
+    val item = selectedItem
+    if (editDialogOpen && item != null) {
         AlertDialog(
             onDismissRequest = { editDialogOpen = false },
             title = { Text(stringResource(R.string.edit_item_title)) },
@@ -334,7 +340,7 @@ fun VisionboardScreen(
                 TextButton(
                     onClick = {
                         editDialogOpen = false
-                        viewModel.updateItemText(itemId, editText.trim())
+                        viewModel.updateItemText(item.id, editText.trim())
                     },
                     // Blank text would render a near-invisible, undiscoverable item.
                     enabled = editText.isNotBlank()

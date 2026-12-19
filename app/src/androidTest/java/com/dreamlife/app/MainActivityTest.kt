@@ -2,6 +2,7 @@ package com.dreamlife.app
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -26,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 
@@ -33,6 +35,17 @@ class MainActivityTest {
 
     @get:Rule
     val composeTestRule = createAndroidComposeRule<MainActivity>()
+
+    @Before
+    fun clearBoardItems() {
+        // Clean slate per test so a mid-test failure in a previous run cannot leave
+        // rows that break selectors. Clearing through the app's OWN repository
+        // notifies its Room invalidation tracker, so the UI actually updates (a
+        // second DB instance would not).
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        runBlocking { app.boardRepository.deleteAllItems() }
+        composeTestRule.waitForIdle()
+    }
 
     @Test
     fun visionboardIsDefaultDestination() {
@@ -178,6 +191,28 @@ class MainActivityTest {
             }
         } finally {
             db.close()
+        }
+    }
+
+    @Test
+    fun editDialog_blankTextDisablesSave() {
+        // Pin a text item (auto-selected, so the Edit action is visible).
+        composeTestRule.onNodeWithContentDescription("Add item").performClick()
+        composeTestRule.onNode(hasText("Text", substring = false)).performClick()
+        composeTestRule.waitUntil(5_000) {
+            composeTestRule.onAllNodesWithText("New idea").fetchSemanticsNodes().isNotEmpty()
+        }
+
+        composeTestRule.onNodeWithContentDescription("Edit item").performClick()
+        composeTestRule.onNode(hasSetTextAction()).performTextClearance()
+        composeTestRule.onNode(hasText("Save", substring = false)).assertIsNotEnabled()
+
+        // Cancel out and clean up through the UI.
+        composeTestRule.onNode(hasText("Cancel", substring = false)).performClick()
+        composeTestRule.onNodeWithContentDescription("Delete item").performClick()
+        composeTestRule.onNode(hasText("Delete", substring = false)).performClick()
+        composeTestRule.waitUntil(5_000) {
+            composeTestRule.onAllNodesWithText("New idea").fetchSemanticsNodes().isEmpty()
         }
     }
 
