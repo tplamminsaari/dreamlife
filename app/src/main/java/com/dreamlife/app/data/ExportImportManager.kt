@@ -75,8 +75,6 @@ class ExportImportManager(
             }
         } catch (e: CancellationException) {
             throw e
-        } catch (e: ImportException) {
-            throw e
         } catch (e: Exception) {
             // Mapping or constraint failure mid-transaction: the transaction has already
             // rolled back; surface a user-safe message instead of internal error text.

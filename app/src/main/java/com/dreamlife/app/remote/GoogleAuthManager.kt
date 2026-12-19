@@ -5,11 +5,15 @@ import android.content.IntentSender
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
 import com.google.android.gms.auth.api.identity.Identity
 import com.google.android.gms.common.Scopes
+import com.google.android.gms.common.api.ApiException
 import com.google.android.gms.common.api.Scope
 import com.google.android.gms.tasks.Task
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
+
+/** Thrown when Google sign-in/authorization fails. Message is safe to show to the user. */
+class GoogleAuthException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
  * Thrown when Drive authorization needs explicit user consent. The UI must launch
@@ -29,23 +33,28 @@ class DriveResolutionRequiredException(val intentSender: IntentSender) :
  * scope authorization in one flow.
  *
  * Requires a Google Cloud project with the Drive API enabled and an OAuth consent
- * screen configured for the drive.file scope (see PR description).
+ * screen configured for the drive.file scope (see #20).
  */
-class GoogleAuthManager {
+class GoogleAuthManager : DriveTokenProvider {
 
     /**
      * Returns an access token authorised for drive.file.
      * @throws DriveResolutionRequiredException when the user must grant consent first
+     * @throws GoogleAuthException when Google returns an error
      */
-    suspend fun getDriveAccessToken(activity: Activity): String {
+    override suspend fun getDriveAccessToken(activity: Activity): String {
         val client = Identity.getAuthorizationClient(activity)
         val request = AuthorizationRequest.builder()
             .setRequestedScopes(listOf(Scope(Scopes.DRIVE_FILE)))
             .build()
-        val result = client.authorize(request).awaitResult()
+        val result = try {
+            client.authorize(request).awaitResult()
+        } catch (e: ApiException) {
+            throw GoogleAuthException("Google sign-in failed", e)
+        }
         result.accessToken?.let { return it }
         val pendingIntent = result.pendingIntent
-            ?: throw DriveException("Drive authorization failed and no resolution is available")
+            ?: throw GoogleAuthException("Google sign-in failed and no resolution is available")
         throw DriveResolutionRequiredException(pendingIntent.intentSender)
     }
 }

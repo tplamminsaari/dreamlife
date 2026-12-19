@@ -74,10 +74,14 @@ fun ExportImportMenu(controller: ExportImportController?) {
         menuExpanded = false
         val c = controller
         val a = activity
-        if (c == null || a == null) {
-            Toast.makeText(context, context.getString(R.string.not_implemented), Toast.LENGTH_SHORT).show()
-        } else {
-            action(c, a)
+        when {
+            c == null -> Toast.makeText(
+                context, context.getString(R.string.not_implemented), Toast.LENGTH_SHORT
+            ).show()
+            a == null -> Toast.makeText(
+                context, context.getString(R.string.unexpected_error), Toast.LENGTH_SHORT
+            ).show()
+            else -> action(c, a)
         }
     }
 

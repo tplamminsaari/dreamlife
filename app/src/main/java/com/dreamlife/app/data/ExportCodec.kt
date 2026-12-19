@@ -5,7 +5,6 @@ import com.google.gson.Gson
 import com.google.gson.GsonBuilder
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
-import com.google.gson.JsonSyntaxException
 
 /** Thrown when an import file cannot be accepted. Message is safe to show to the user. */
 class ImportException(message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -55,7 +54,8 @@ class ExportCodec(private val gson: Gson = GsonBuilder().setPrettyPrinting().cre
         }
 
         validateItems(root, "boardItems", BOARD_ITEM_REQUIRED) { item ->
-            val type = item.get("type").asString
+            val type = item.get("type").takeIf { it.isJsonPrimitive }?.asString
+                ?: throw ImportException("Invalid export file: board item has no valid 'type'")
             if (runCatching { BoardItemType.valueOf(type) }.isFailure) {
                 throw ImportException("Invalid export file: unknown board item type '$type'")
             }
@@ -66,7 +66,8 @@ class ExportCodec(private val gson: Gson = GsonBuilder().setPrettyPrinting().cre
 
         val envelope = try {
             gson.fromJson(root, ExportEnvelope::class.java)
-        } catch (e: JsonSyntaxException) {
+        } catch (e: RuntimeException) {
+            // JsonSyntaxException, NumberFormatException (wrong scalar types), etc.
             throw ImportException("Not a valid Dreamlife export file", e)
         } ?: throw ImportException("Not a valid Dreamlife export file")
 

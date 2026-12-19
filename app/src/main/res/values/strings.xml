@@ -19,4 +19,6 @@
     <string name="drive_error">Drive request failed (HTTP %1$d)</string>
     <string name="drive_network_error">Network error. Check your connection and try again.</string>
     <string name="unexpected_error">Something went wrong. Please try again.</string>
+    <string name="no_export_found">No export found in this Drive account. Export first.</string>
+    <string name="export_too_large">The export file is too large to import.</string>
 </resources>

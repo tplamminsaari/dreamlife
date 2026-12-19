@@ -5,12 +5,12 @@ import android.content.Context
 import android.content.IntentSender
 import android.util.Log
 import com.dreamlife.app.R
-import com.dreamlife.app.data.ExportImportManager
 import com.dreamlife.app.data.ImportException
-import com.dreamlife.app.remote.DriveClient
 import com.dreamlife.app.remote.DriveException
 import com.dreamlife.app.remote.DriveResolutionRequiredException
-import com.dreamlife.app.remote.GoogleAuthManager
+import com.dreamlife.app.remote.DriveTokenProvider
+import com.dreamlife.app.remote.ExportNotFoundException
+import com.dreamlife.app.remote.GoogleAuthException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -24,32 +24,36 @@ import kotlinx.coroutines.withContext
 sealed interface ExportImportState {
     data object Idle : ExportImportState
     data object Working : ExportImportState
+    /** Consent intent has been launched; waiting for the user to return. */
+    data object Resolving : ExportImportState
     data class ResolutionRequired(val intentSender: IntentSender) : ExportImportState
     data class Message(val text: String, val isError: Boolean) : ExportImportState
 }
 
 /**
- * Drives the export/import flow from the UI: authorizes Drive access, uploads or
- * downloads the export file, and applies the import. Exposes [state] for the menu
- * composable; status messages are plain text ready to show to the user.
+ * Drives the export/import flow from the UI: authorizes Drive access, then runs the
+ * given action with the token. Exposes [state] for the menu composable.
  *
- * When Google requires interactive consent, [state] becomes
- * [ExportImportState.ResolutionRequired]; the UI calls [markResolving], launches the
- * intent sender, then calls [onResolutionResult] with the activity result. Cancelling
- * the consent screen surfaces an error instead of re-prompting, and repeated
- * resolution requests give up after [MAX_RESOLUTION_ATTEMPTS].
+ * State machine: Idle -> Working -> (ResolutionRequired -> Resolving -> Working) ->
+ * Message/Idle. New actions are accepted only from [Idle] or [Message]; the consent
+ * retry enters through [onResolutionResult], which releases [Resolving] back to [Idle]
+ * first so the retry is not blocked by the busy guard.
  *
- * Heavy work (DB reads/writes, JSON coding) runs on [Dispatchers.IO]; only state
- * updates stay on the main thread.
+ * Consent handling: the UI launches the [ResolutionRequired] intent sender (after
+ * [markResolving]) and reports the result via [onResolutionResult]. Cancelling shows
+ * an error instead of re-prompting; repeated resolution requests give up after
+ * [MAX_RESOLUTION_ATTEMPTS].
+ *
+ * Heavy work (DB, JSON, network) runs on [Dispatchers.IO]; state stays on main.
+ * Dependencies are functions/interfaces so the state machine is unit-testable.
  */
 class ExportImportController(
     private val context: Context,
-    private val authManager: GoogleAuthManager,
-    private val driveClient: DriveClient,
-    private val exportImportManager: ExportImportManager
+    private val tokenProvider: DriveTokenProvider,
+    private val exportAction: suspend (String) -> String,
+    private val importAction: suspend (String) -> String,
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-
     private val _state = MutableStateFlow<ExportImportState>(ExportImportState.Idle)
     val state: StateFlow<ExportImportState> = _state.asStateFlow()
 
@@ -59,33 +63,17 @@ class ExportImportController(
     companion object {
         private const val TAG = "ExportImport"
         private const val MAX_RESOLUTION_ATTEMPTS = 1
+        private const val HTTP_PAYLOAD_TOO_LARGE = 413
     }
 
-    fun export(activity: Activity) = runAction(activity) { token ->
-        driveClient.uploadExport(token, exportImportManager.exportToJson())
-        context.getString(R.string.export_success)
-    }
+    fun export(activity: Activity) = runAction(activity, exportAction)
 
-    fun import(activity: Activity) = runAction(activity) { token ->
-        val json = driveClient.downloadExport(token)
-        val result = exportImportManager.importFromJson(json)
-        context.getString(
-            R.string.import_success,
-            result.boardItems,
-            result.journalEntries,
-            result.channels,
-            result.videos
-        ) + if (result.skippedVideos > 0) {
-            context.getString(R.string.import_skipped_videos, result.skippedVideos)
-        } else {
-            ""
-        }
-    }
+    fun import(activity: Activity) = runAction(activity, importAction)
 
-    /** Consumes a [ExportImportState.ResolutionRequired] state before the UI launches it. */
+    /** Consumes a [ResolutionRequired] state (-> [Resolving]) before the UI launches it. */
     fun markResolving() {
         if (_state.value is ExportImportState.ResolutionRequired) {
-            _state.value = ExportImportState.Working
+            _state.value = ExportImportState.Resolving
         }
     }
 
@@ -103,6 +91,8 @@ class ExportImportController(
             )
             return
         }
+        // Release the Resolving phase so the busy guard lets the retry through.
+        _state.value = ExportImportState.Idle
         runAction(activity, action)
     }
 
@@ -111,15 +101,17 @@ class ExportImportController(
     }
 
     private fun runAction(activity: Activity, action: suspend (String) -> String) {
-        if (_state.value == ExportImportState.Working) return
+        val current = _state.value
+        if (current != ExportImportState.Idle && current !is ExportImportState.Message) return
         _state.value = ExportImportState.Working
         scope.launch {
             try {
-                val token = authManager.getDriveAccessToken(activity)
+                val token = tokenProvider.getDriveAccessToken(activity)
                 val message = withContext(Dispatchers.IO) { action(token) }
                 resolutionAttempts = 0
                 _state.value = ExportImportState.Message(message, isError = false)
             } catch (e: CancellationException) {
+                _state.value = ExportImportState.Idle
                 throw e
             } catch (e: DriveResolutionRequiredException) {
                 resolutionAttempts += 1
@@ -133,15 +125,25 @@ class ExportImportController(
                     pendingAction = action
                     _state.value = ExportImportState.ResolutionRequired(e.intentSender)
                 }
+            } catch (e: GoogleAuthException) {
+                Log.e(TAG, "Google sign-in failed", e)
+                resolutionAttempts = 0
+                _state.value = ExportImportState.Message(
+                    context.getString(R.string.signin_failed), isError = true
+                )
             } catch (e: ImportException) {
-                // ImportException messages are user-safe by design.
-                _state.value = ExportImportState.Message(e.message ?: context.getString(R.string.unexpected_error), isError = true)
+                // ImportException messages are user-safe by design (English; localization
+                // of codec messages is future work).
+                _state.value = ExportImportState.Message(
+                    e.message ?: context.getString(R.string.unexpected_error), isError = true
+                )
             } catch (e: DriveException) {
                 Log.e(TAG, "Drive operation failed (HTTP ${e.statusCode}): ${e.responseBody}", e)
-                val message = if (e.statusCode > 0) {
-                    context.getString(R.string.drive_error, e.statusCode)
-                } else {
-                    context.getString(R.string.drive_network_error)
+                val message = when {
+                    e is ExportNotFoundException -> context.getString(R.string.no_export_found)
+                    e.statusCode == HTTP_PAYLOAD_TOO_LARGE -> context.getString(R.string.export_too_large)
+                    e.statusCode > 0 -> context.getString(R.string.drive_error, e.statusCode)
+                    else -> context.getString(R.string.drive_network_error)
                 }
                 _state.value = ExportImportState.Message(message, isError = true)
             } catch (e: Exception) {

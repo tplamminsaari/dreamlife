@@ -44,11 +44,29 @@ class DreamlifeApplication : Application() {
      */
     val exportImportController: ExportImportController? by lazy {
         if (DriveExportConfig.ENABLED) {
+            val driveClient = DriveClient()
+            val manager = exportImportManager
             ExportImportController(
                 context = this,
-                authManager = GoogleAuthManager(),
-                driveClient = DriveClient(),
-                exportImportManager = exportImportManager
+                tokenProvider = GoogleAuthManager(),
+                exportAction = { token ->
+                    driveClient.uploadExport(token, manager.exportToJson())
+                    getString(R.string.export_success)
+                },
+                importAction = { token ->
+                    val result = manager.importFromJson(driveClient.downloadExport(token))
+                    getString(
+                        R.string.import_success,
+                        result.boardItems,
+                        result.journalEntries,
+                        result.channels,
+                        result.videos
+                    ) + if (result.skippedVideos > 0) {
+                        getString(R.string.import_skipped_videos, result.skippedVideos)
+                    } else {
+                        ""
+                    }
+                }
             )
         } else {
             null
