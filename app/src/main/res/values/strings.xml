@@ -22,6 +22,7 @@
     <string name="export_too_large">The export file is too large to import.</string>
     <string name="add_item">Add item</string>
     <string name="delete_item">Delete item</string>
+    <string name="delete_item_title">Delete item?</string>
     <string name="new_item_text">New idea</string>
     <string name="recenter_board">Recenter board</string>
     <string name="delete_item_confirm">Delete this item? This cannot be undone.</string>

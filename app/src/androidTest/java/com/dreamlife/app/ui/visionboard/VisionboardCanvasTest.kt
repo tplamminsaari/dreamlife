@@ -6,6 +6,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -49,6 +53,7 @@ class VisionboardCanvasTest {
     private lateinit var db: AppDatabase
     private lateinit var repository: BoardRepository
     private lateinit var viewModel: VisionboardViewModel
+    private lateinit var store: ViewModelStore
     private var density: Float = 1f
 
     @Before
@@ -56,7 +61,11 @@ class VisionboardCanvasTest {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         db = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
         repository = BoardRepository(db.boardItemDao())
-        viewModel = VisionboardViewModel(repository, persistDebounceMs = 50L)
+        store = ViewModelStore()
+        val factory = viewModelFactory {
+            initializer { VisionboardViewModel(repository, persistDebounceMs = 50L) }
+        }
+        viewModel = ViewModelProvider(store, factory)[VisionboardViewModel::class.java]
         composeTestRule.setContent {
             VisionboardCanvas(viewModel = viewModel, onBoardInteract = {})
         }
@@ -65,6 +74,8 @@ class VisionboardCanvasTest {
 
     @After
     fun tearDown() {
+        // Cancel the viewModelScope collectors before the database closes.
+        store.clear()
         db.close()
     }
 

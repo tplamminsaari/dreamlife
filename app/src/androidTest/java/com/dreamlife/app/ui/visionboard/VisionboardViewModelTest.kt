@@ -2,6 +2,10 @@ package com.dreamlife.app.ui.visionboard
 
 import android.content.Context
 import androidx.compose.ui.geometry.Offset
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -31,6 +35,7 @@ class VisionboardViewModelTest {
     private lateinit var context: Context
     private lateinit var db: AppDatabase
     private lateinit var repository: BoardRepository
+    private lateinit var store: ViewModelStore
 
     @Before
     fun setUp() {
@@ -38,15 +43,25 @@ class VisionboardViewModelTest {
         context.deleteDatabase(DB_NAME)
         db = Room.databaseBuilder(context, AppDatabase::class.java, DB_NAME).build()
         repository = BoardRepository(db.boardItemDao())
+        store = ViewModelStore()
     }
 
     @After
     fun tearDown() {
+        // Clears the ViewModelScope collectors before the database closes so a
+        // leaking collector cannot fail an unrelated test.
+        store.clear()
         db.close()
         context.deleteDatabase(DB_NAME)
     }
 
-    private fun viewModel() = VisionboardViewModel(repository, persistDebounceMs = DEBOUNCE_MS)
+    /** Store-backed so [tearDown] can cancel the viewModelScope. */
+    private fun viewModel(debounceMs: Long = DEBOUNCE_MS): VisionboardViewModel {
+        val factory = viewModelFactory {
+            initializer { VisionboardViewModel(repository, persistDebounceMs = debounceMs) }
+        }
+        return ViewModelProvider(store, factory)[VisionboardViewModel::class.java]
+    }
 
     /** Polls until [predicate] holds instead of fixed sleeps (no flakes on loaded emulators). */
     private suspend fun awaitUntil(predicate: suspend () -> Boolean) = withTimeout(5_000) {
@@ -57,7 +72,7 @@ class VisionboardViewModelTest {
     fun itemTransform_persistsAfterDebounce() = runBlocking {
         repository.upsertItem(BoardItem(id = "b3", type = BoardItemType.TEXT, text = "VM"))
         // Longer debounce so the "not yet persisted" assertion cannot flake.
-        val viewModel = VisionboardViewModel(repository, persistDebounceMs = 500L)
+        val viewModel = viewModel(debounceMs = 500L)
         awaitUntil { viewModel.items.value.isNotEmpty() }
 
         viewModel.onItemTransform("b3", Offset(100f, 50f), zoom = 2f, rotation = 30f, density = 1f)
@@ -143,6 +158,25 @@ class VisionboardViewModelTest {
     }
 
     @Test
+    fun addTextItem_placesAtBoardCenterUnderPanAndZoom() = runBlocking {
+        val viewModel = viewModel()
+        val center = Offset(500f, 500f)
+        // Zoom first (focal == center keeps pan at 0), then pan: scale 2, pan (100, 50).
+        viewModel.onBoardGesture(pan = Offset.Zero, zoom = 2f, focalScreen = center, center = center)
+        viewModel.onBoardGesture(pan = Offset(100f, 50f), zoom = 1f, focalScreen = center, center = center)
+        assertEquals(Offset(100f, 50f), viewModel.boardPan.value)
+        assertEquals(2f, viewModel.boardScale.value, 0.001f)
+
+        viewModel.addTextItem(defaultText = "Centered", density = 1f)
+        awaitUntil { repository.getAllItemsSnapshot().isNotEmpty() }
+
+        val item = repository.getAllItemsSnapshot().first()
+        // The board point under the canvas center is -pan/scale = (-50, -25).
+        assertEquals(-50f, item.offsetX, 0.001f)
+        assertEquals(-25f, item.offsetY, 0.001f)
+    }
+
+    @Test
     fun deleteSelected_removesItemAndClearsSelection() = runBlocking {
         repository.upsertItem(BoardItem(id = "b5", type = BoardItemType.TEXT, text = "Delete me"))
         val viewModel = viewModel()
@@ -195,7 +229,7 @@ class VisionboardViewModelTest {
     fun flushPendingEdits_writesWithoutWaitingForDebounce() = runBlocking {
         repository.upsertItem(BoardItem(id = "f1", type = BoardItemType.TEXT, text = "F"))
         // Long debounce: only an explicit flush can persist within the test timeout.
-        val viewModel = VisionboardViewModel(repository, persistDebounceMs = 60_000L)
+        val viewModel = viewModel(debounceMs = 60_000L)
         awaitUntil { viewModel.items.value.isNotEmpty() }
 
         viewModel.onItemTransform("f1", Offset(10f, 0f), zoom = 1f, rotation = 0f, density = 1f)

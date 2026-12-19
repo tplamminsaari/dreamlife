@@ -64,6 +64,7 @@ class VisionboardViewModel(
     private val editing = mutableMapOf<String, BoardItem>()
     private var persistJob: Job? = null
     private val writeMutex = Mutex()
+    private var localTopZ = 0f
 
     init {
         viewModelScope.launch {
@@ -143,17 +144,18 @@ class VisionboardViewModel(
     }
 
     /**
-     * Snapshots and writes every pending edit under [writeMutex], then clears the
-     * overlay. Main-thread confinement makes the snapshot/clear pair atomic with
-     * respect to [onItemTransform]: a reschedule either cancels this flush before
-     * the clear (the new job re-flushes everything) or runs after it.
+     * Snapshots and writes every pending edit under [writeMutex], then removes exactly
+     * the entries that were written. An edit that lands while the write is in flight
+     * stores a newer value under the same id, which fails the value equality check and
+     * survives; a reschedule also cancels this flush before the removal, in which case
+     * the new job re-flushes everything.
      */
     private suspend fun flushEditing() {
         val toSave = editing.values.toList()
         if (toSave.isEmpty()) return
         try {
             writeMutex.withLock { repository.upsertItems(toSave) }
-            editing.clear()
+            toSave.forEach { editing.remove(it.id, it) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -168,16 +170,20 @@ class VisionboardViewModel(
      * Placeholder creation UX until content sources land in #12.
      */
     fun addTextItem(defaultText: String, density: Float) {
+        // Computed synchronously (main-thread confined) so two rapid adds cannot both
+        // read the same not-yet-emitted Room list and collide on zIndex. localTopZ
+        // tracks adds whose Room emission has not landed yet.
+        val topZ = maxOf(localTopZ, _items.value.maxOfOrNull { it.zIndex } ?: 0f) + 1f
+        localTopZ = topZ
         viewModelScope.launch {
             val scale = _boardScale.value
             val centerPx = Offset(-_boardPan.value.x / scale, -_boardPan.value.y / scale)
-            val topZ = _items.value.maxOfOrNull { it.zIndex } ?: 0f
             val item = BoardItem(
                 type = BoardItemType.TEXT,
                 text = defaultText,
                 offsetX = centerPx.x / density,
                 offsetY = centerPx.y / density,
-                zIndex = topZ + 1f
+                zIndex = topZ
             )
             try {
                 writeMutex.withLock { repository.upsertItem(item) }

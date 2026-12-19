@@ -1,5 +1,6 @@
 package com.dreamlife.app.ui.screens
 
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
@@ -30,6 +31,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -55,6 +57,7 @@ fun VisionboardScreen(
     exportImportController: ExportImportController?
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current.density
     val factory = remember(boardRepository) { VisionboardViewModelFactory(boardRepository) }
     val viewModel: VisionboardViewModel = viewModel(factory = factory)
     val selectedId by viewModel.selectedId.collectAsState()
@@ -116,7 +119,7 @@ fun VisionboardScreen(
                     IconButton(onClick = {
                         viewModel.addTextItem(
                             defaultText = context.getString(R.string.new_item_text),
-                            density = context.resources.displayMetrics.density
+                            density = density
                         )
                     }) {
                         Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_item))
@@ -141,7 +144,7 @@ fun VisionboardScreen(
     if (pendingDelete) {
         AlertDialog(
             onDismissRequest = { pendingDelete = false },
-            title = { Text(stringResource(R.string.delete_item)) },
+            title = { Text(stringResource(R.string.delete_item_title)) },
             text = { Text(stringResource(R.string.delete_item_confirm)) },
             confirmButton = {
                 TextButton(onClick = {
@@ -181,7 +184,7 @@ private class AppBarAutoHide(
     private var lastInteractMs = 0L
 
     fun onInteract() {
-        lastInteractMs = android.os.SystemClock.uptimeMillis()
+        lastInteractMs = SystemClock.uptimeMillis()
         if (!hidden) {
             hidden = true
             onHide()
@@ -190,7 +193,7 @@ private class AppBarAutoHide(
         job = scope.launch {
             while (true) {
                 delay(HIDE_DELAY_MS)
-                if (android.os.SystemClock.uptimeMillis() - lastInteractMs >= HIDE_DELAY_MS) {
+                if (SystemClock.uptimeMillis() - lastInteractMs >= HIDE_DELAY_MS) {
                     hidden = false
                     onShow()
                     break
