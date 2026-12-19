@@ -3,8 +3,7 @@
     <string name="app_name">Dreamlife</string>
     <string name="nav_visionboard">Visionboard</string>
     <string name="nav_journaling">Journaling</string>
-    <string name="nav_youtube">YouTube</string>
-    <string name="journaling_placeholder">Journal cards</string>
+<string name="nav_youtube">YouTube</string>
     <string name="youtube_placeholder">Latest videos</string>
     <string name="more_actions">More actions</string>
     <string name="export_to_drive">Export to Drive</string>
@@ -55,10 +54,15 @@
     <string name="calendar">Calendar</string>
     <string name="new_entry">New entry</string>
     <string name="week_of">Week of %1$s</string>
-    <string name="more_entries">+%1$d more</string>
     <string name="empty_journal">No entries yet. Tap + to write your first entry.</string>
     <string name="no_entries_day">No entries on that day</string>
     <string name="no_entries_week">No entries that week</string>
     <string name="journal_save_failed">Could not save entry</string>
+    <string name="journal_load_failed">Could not load entries</string>
+    <string name="error_load_failed">Could not load items</string>
     <string name="ok">OK</string>
+    <plurals name="more_entries">
+        <item quantity="one">+%1$d more</item>
+        <item quantity="other">+%1$d more</item>
+    </plurals>
 </resources>

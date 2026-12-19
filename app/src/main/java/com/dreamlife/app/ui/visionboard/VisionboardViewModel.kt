@@ -19,7 +19,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** User-facing failure causes; the screen resolves them to string resources. */
-enum class VisionboardError { SAVE_FAILED, ADD_FAILED, DELETE_FAILED }
+enum class VisionboardError { SAVE_FAILED, ADD_FAILED, DELETE_FAILED, LOAD_FAILED }
 
 /**
  * State for the visionboard canvas: board pan/zoom, item list, and selection.
@@ -69,8 +69,16 @@ class VisionboardViewModel(
 
     init {
         viewModelScope.launch {
-            repository.getAllItems().collect { roomItems ->
-                _items.value = roomItems.map { editing[it.id] ?: it }
+            try {
+                repository.getAllItems().collect { roomItems ->
+                    _items.value = roomItems.map { editing[it.id] ?: it }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // A flow failure must not escape viewModelScope and crash the app.
+                Log.e(TAG, "Failed to load board items", e)
+                _error.value = VisionboardError.LOAD_FAILED
             }
         }
     }

@@ -5,6 +5,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.ZoneOffset
 
 /** JVM tests for the pager page derivation — empty days/weeks must never become pages. */
@@ -116,5 +118,23 @@ class JournalDatesTest {
     fun emptyEntriesProduceNoPages() {
         assertTrue(JournalDates.dayPages(emptyList(), zone).isEmpty())
         assertTrue(JournalDates.weekPages(emptyList(), zone).isEmpty())
+    }
+
+    @Test
+    fun dayOfRespectsTheZone() {
+        // 2025-06-16T23:30Z is still Jun 16 in UTC but already Jun 17 in Helsinki
+        // (UTC+3 in summer) — a dropped zone parameter would fail this.
+        val utcMillis = LocalDateTime.of(2025, 6, 16, 23, 30).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val entry = JournalEntry(text = "late", createdAt = utcMillis)
+        assertEquals(LocalDate.of(2025, 6, 16), JournalDates.dayOf(entry, ZoneOffset.UTC))
+        assertEquals(LocalDate.of(2025, 6, 17), JournalDates.dayOf(entry, ZoneId.of("Europe/Helsinki")))
+    }
+
+    @Test
+    fun timeOfRespectsTheZone() {
+        val utcMillis = LocalDateTime.of(2025, 6, 16, 23, 30).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val entry = JournalEntry(text = "late", createdAt = utcMillis)
+        assertEquals(23, JournalDates.timeOf(entry, ZoneOffset.UTC).hour)
+        assertEquals(2, JournalDates.timeOf(entry, ZoneId.of("Europe/Helsinki")).hour)
     }
 }

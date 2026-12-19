@@ -12,11 +12,12 @@ import com.dreamlife.app.local.AppDatabase
 import com.dreamlife.app.local.entity.JournalEntry
 import com.dreamlife.app.repository.JournalRepository
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,6 +38,8 @@ class JournalingViewModelTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        // The previous test's DB instance is deliberately left open (see tearDown);
+        // deleting the file here gives this test a fresh database.
         context.deleteDatabase(DB_NAME)
         db = Room.databaseBuilder(context, AppDatabase::class.java, DB_NAME).build()
         repository = JournalRepository(db.journalEntryDao())
@@ -45,9 +48,13 @@ class JournalingViewModelTest {
 
     @After
     fun tearDown() {
+        // Only cancel the scope — the DB is intentionally NOT closed here. Room's
+        // flow collection cleanup runs asynchronously on the query executor, and
+        // closing the DB immediately after store.clear() races it
+        // (IllegalStateException from removeObserver crashes the whole
+        // instrumentation process). The open instance is harmless: the next
+        // setUp() deletes the file and builds a fresh one.
         store.clear()
-        db.close()
-        context.deleteDatabase(DB_NAME)
     }
 
     private fun viewModel(): JournalingViewModel {
@@ -74,15 +81,32 @@ class JournalingViewModelTest {
     }
 
     @Test
-    fun addEntry_trimsPersistsAndReturnsEntry() = runBlocking {
+    fun saveEntry_trimsPersistsAndEmitsEntry() = runBlocking {
+        val viewModel = viewModel()
+        val received = mutableListOf<JournalEntry>()
+        val collector = launch { viewModel.savedEntry.collect { received.add(it) } }
+        try {
+            viewModel.saveEntry("  Hello journal  ")
+
+            awaitUntil { received.isNotEmpty() }
+            assertEquals("Hello journal", received.first().text)
+            awaitUntil { repository.getAllEntriesSnapshot().any { it.text == "Hello journal" } }
+            awaitUntil { viewModel.entries.value.any { it.text == "Hello journal" } }
+        } finally {
+            collector.cancel()
+        }
+    }
+
+    @Test
+    fun saveEntry_blankTextDoesNothing() = runBlocking {
         val viewModel = viewModel()
 
-        val entry = viewModel.addEntry("  Hello journal  ")
+        viewModel.saveEntry("   ")
 
-        assertNotNull(entry)
-        assertEquals("Hello journal", entry!!.text)
-        awaitUntil { repository.getAllEntriesSnapshot().any { it.text == "Hello journal" } }
-        awaitUntil { viewModel.entries.value.any { it.text == "Hello journal" } }
+        // Longer than any reasonable write latency: nothing may be persisted.
+        delay(200)
+        assertTrue(repository.getAllEntriesSnapshot().isEmpty())
+        assertTrue(viewModel.entries.value.isEmpty())
     }
 
     @Test

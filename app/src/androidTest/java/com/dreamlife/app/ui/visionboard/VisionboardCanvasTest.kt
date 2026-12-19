@@ -78,9 +78,11 @@ class VisionboardCanvasTest {
 
     @After
     fun tearDown() {
-        // Cancel the viewModelScope collectors before the database closes.
+        // Only cancel the scope — the in-memory DB is intentionally NOT closed
+        // here: Room's flow cleanup runs asynchronously on the query executor and
+        // closing immediately after store.clear() races it (can crash the whole
+        // instrumentation process). Each setUp() builds a fresh in-memory DB.
         store.clear()
-        db.close()
     }
 
     /** Adds a text item at the board center and returns its id. */

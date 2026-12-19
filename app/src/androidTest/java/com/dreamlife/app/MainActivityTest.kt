@@ -72,8 +72,11 @@ class MainActivityTest {
     @Test
     fun tappingJournalingNavigatesToJournaling() {
         composeTestRule.onNodeWithText("Journaling").performClick()
-        // The mode toggle lives in the journaling top app bar in every state.
+        // The mode toggle lives in the journaling top app bar in every state, and
+        // the empty state proves the content body rendered (@Before clears entries).
         composeTestRule.onNode(hasText("Week view", substring = false)).assertIsDisplayed()
+        composeTestRule.onNodeWithText("No entries yet. Tap + to write your first entry.")
+            .assertIsDisplayed()
     }
 
     @Test

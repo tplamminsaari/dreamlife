@@ -141,6 +141,7 @@ fun VisionboardScreen(
             VisionboardError.SAVE_FAILED -> context.getString(R.string.error_save_failed)
             VisionboardError.ADD_FAILED -> context.getString(R.string.error_add_failed)
             VisionboardError.DELETE_FAILED -> context.getString(R.string.error_delete_failed)
+            VisionboardError.LOAD_FAILED -> context.getString(R.string.error_load_failed)
         }
         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
         viewModel.dismissError()
