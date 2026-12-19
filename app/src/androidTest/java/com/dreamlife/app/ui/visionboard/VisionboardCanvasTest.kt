@@ -1,8 +1,11 @@
 package com.dreamlife.app.ui.visionboard
 
+import android.graphics.Bitmap
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -24,6 +27,7 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import kotlin.math.abs
 
 /**
@@ -194,5 +198,51 @@ class VisionboardCanvasTest {
 
         assertEquals(150f, viewModel.boardPan.value.x, 15f)
         assertEquals(80f, viewModel.boardPan.value.y, 15f)
+    }
+
+    /** Writes a small real PNG to the cache dir and returns its absolute path. */
+    private fun createTestImage(): String {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val file = File(context.cacheDir, "canvas-test-image.png")
+        val bitmap = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888)
+        bitmap.eraseColor(android.graphics.Color.RED)
+        file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        return file.absolutePath
+    }
+
+    @Test
+    fun imageItem_rendersDecodedBitmap() = runBlocking {
+        val path = createTestImage()
+        composeTestRule.runOnIdle { viewModel.addImageItem(path, density) }
+        composeTestRule.waitUntil(5_000) { viewModel.items.value.isNotEmpty() }
+
+        // The async decode completes and the Image semantics node appears.
+        composeTestRule.waitUntil(5_000) {
+            composeTestRule.onAllNodesWithContentDescription("Pinned image")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun imageItem_showsPlaceholderWhenFileMissing() = runBlocking {
+        composeTestRule.runOnIdle { viewModel.addImageItem("/nonexistent/missing.png", density) }
+        composeTestRule.waitUntil(5_000) { viewModel.items.value.isNotEmpty() }
+
+        composeTestRule.waitUntil(5_000) {
+            composeTestRule.onAllNodesWithText("Image unavailable")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun shapeItem_rendersBundledAsset() = runBlocking {
+        val star = BoardAssets.byName("star")!!
+        composeTestRule.runOnIdle { viewModel.addAssetItem(star, density) }
+        composeTestRule.waitUntil(5_000) { viewModel.items.value.isNotEmpty() }
+
+        composeTestRule.waitUntil(5_000) {
+            composeTestRule.onAllNodesWithContentDescription("Star")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
     }
 }

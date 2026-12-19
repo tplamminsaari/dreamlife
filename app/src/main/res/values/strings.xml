@@ -32,4 +32,22 @@
     <string name="error_add_failed">Could not add item</string>
     <string name="error_delete_failed">Could not delete item</string>
     <string name="select_item">Select item</string>
+    <string name="menu_add_text">Text</string>
+    <string name="menu_add_gallery">Gallery image</string>
+    <string name="menu_add_gemini">Gemini</string>
+    <string name="edit_item">Edit item</string>
+    <string name="edit_item_title">Edit text</string>
+    <string name="save">Save</string>
+    <string name="gemini_not_installed">Gemini app is not installed. Generate an image there, save it to your gallery, then pin it here.</string>
+    <string name="image_load_failed">Could not load image</string>
+    <string name="image_missing">Image unavailable</string>
+    <string name="board_image_description">Pinned image</string>
+    <string name="shapes_section">Shapes</string>
+    <string name="stamps_section">Stamps</string>
+    <string name="asset_circle">Circle</string>
+    <string name="asset_square">Square</string>
+    <string name="asset_triangle">Triangle</string>
+    <string name="asset_star">Star</string>
+    <string name="asset_heart">Heart</string>
+    <string name="asset_bolt">Bolt</string>
 </resources>
