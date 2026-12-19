@@ -18,10 +18,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeLeft
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dreamlife.app.local.AppDatabase
 import com.dreamlife.app.local.entity.BoardItemType
+import com.dreamlife.app.local.entity.JournalEntry
+import com.dreamlife.app.ui.journaling.JournalDates
+import com.dreamlife.app.ui.screens.JOURNAL_DAY_PAGER_TAG
+import com.dreamlife.app.ui.screens.JOURNAL_WEEK_PAGER_TAG
 import com.dreamlife.app.ui.visionboard.VISIONBOARD_CANVAS_TAG
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -37,13 +42,16 @@ class MainActivityTest {
     val composeTestRule = createAndroidComposeRule<MainActivity>()
 
     @Before
-    fun clearBoardItems() {
+    fun clearAppData() {
         // Clean slate per test so a mid-test failure in a previous run cannot leave
-        // rows that break selectors. Clearing through the app's OWN repository
-        // notifies its Room invalidation tracker, so the UI actually updates (a
+        // rows that break selectors. Clearing through the app's OWN repositories
+        // notifies their Room invalidation trackers, so the UI actually updates (a
         // second DB instance would not).
         val app = composeTestRule.activity.application as DreamlifeApplication
-        runBlocking { app.boardRepository.deleteAllItems() }
+        runBlocking {
+            app.boardRepository.deleteAllItems()
+            app.journalRepository.deleteAllEntries()
+        }
         composeTestRule.waitForIdle()
     }
 
@@ -64,7 +72,8 @@ class MainActivityTest {
     @Test
     fun tappingJournalingNavigatesToJournaling() {
         composeTestRule.onNodeWithText("Journaling").performClick()
-        composeTestRule.onNodeWithText("Journal cards").assertIsDisplayed()
+        // The mode toggle lives in the journaling top app bar in every state.
+        composeTestRule.onNode(hasText("Week view", substring = false)).assertIsDisplayed()
     }
 
     @Test
@@ -235,5 +244,114 @@ class MainActivityTest {
         composeTestRule.waitUntil(5_000) {
             composeTestRule.onAllNodesWithContentDescription("Star").fetchSemanticsNodes().isEmpty()
         }
+    }
+
+    @Test
+    fun journalCreateEntry_appearsInDayAndWeekModes() {
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        try {
+            composeTestRule.onNodeWithText("Journaling").performClick()
+            // Empty state before any entry exists.
+            composeTestRule.onNodeWithText("No entries yet. Tap + to write your first entry.")
+                .assertIsDisplayed()
+
+            // Create an entry via the FAB + editor dialog.
+            composeTestRule.onNodeWithContentDescription("New entry").performClick()
+            composeTestRule.onNode(hasSetTextAction()).performTextInput("Dear diary")
+            composeTestRule.onNode(hasText("Save", substring = false)).performClick()
+
+            // Day mode shows the new entry's card.
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Dear diary").fetchSemanticsNodes().isNotEmpty()
+            }
+            // Persisted in Room.
+            composeTestRule.waitUntil(5_000) {
+                runBlocking(Dispatchers.IO) {
+                    app.journalRepository.getAllEntriesSnapshot().any { it.text == "Dear diary" }
+                }
+            }
+
+            // Week mode shows the day preview card; tapping it returns to day mode
+            // (the toggle label flips back to "Week view", its day-mode label).
+            composeTestRule.onNode(hasText("Week view", substring = false)).performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Dear diary").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onNode(hasText("Dear diary", substring = false)).performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Week view").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onNodeWithText("Dear diary").assertIsDisplayed()
+        } finally {
+            runBlocking { app.journalRepository.deleteAllEntries() }
+        }
+    }
+
+    @Test
+    fun journalWeekSwipe_skipsEmptyWeeks() {
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        val zone = java.time.ZoneId.systemDefault()
+        val thisMonday = JournalDates.weekStart(java.time.LocalDate.now(zone))
+        try {
+            // One entry this week, one two weeks ago; the week between them is empty.
+            val recent = thisMonday.plusDays(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            val old = thisMonday.minusWeeks(2).plusDays(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            runBlocking {
+                app.journalRepository.upsertEntry(JournalEntry(text = "Recent entry", createdAt = recent))
+                app.journalRepository.upsertEntry(JournalEntry(text = "Old entry", createdAt = old))
+            }
+
+            composeTestRule.onNodeWithText("Journaling").performClick()
+            composeTestRule.onNode(hasText("Week view", substring = false)).performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Recent entry").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Swiping left must land on the old entry's week, skipping the empty one.
+            composeTestRule.onNodeWithTag(JOURNAL_WEEK_PAGER_TAG).performTouchInput { swipeLeft() }
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Old entry").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onNodeWithText("Recent entry").assertDoesNotExist()
+        } finally {
+            runBlocking { app.journalRepository.deleteAllEntries() }
+        }
+    }
+
+    @Test
+    fun journalDaySwipe_switchesDays() {
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        val zone = java.time.ZoneId.systemDefault()
+        try {
+            val today = java.time.LocalDate.now(zone)
+            val now = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            val yesterday = today.minusDays(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            runBlocking {
+                app.journalRepository.upsertEntry(JournalEntry(text = "Today entry", createdAt = now))
+                app.journalRepository.upsertEntry(JournalEntry(text = "Yesterday entry", createdAt = yesterday))
+            }
+
+            composeTestRule.onNodeWithText("Journaling").performClick()
+            // Newest day first.
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Today entry").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeLeft() }
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Yesterday entry").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onNodeWithText("Today entry").assertDoesNotExist()
+        } finally {
+            runBlocking { app.journalRepository.deleteAllEntries() }
+        }
+    }
+
+    @Test
+    fun journalCalendar_opensDatePicker() {
+        composeTestRule.onNodeWithText("Journaling").performClick()
+        composeTestRule.onNodeWithContentDescription("Calendar").performClick()
+        composeTestRule.onNode(hasText("OK", substring = false)).assertIsDisplayed()
+        composeTestRule.onNode(hasText("OK", substring = false)).performClick()
+        composeTestRule.onNode(hasText("OK", substring = false)).assertDoesNotExist()
     }
 }
