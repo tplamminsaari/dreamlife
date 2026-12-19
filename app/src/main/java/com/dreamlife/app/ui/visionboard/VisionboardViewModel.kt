@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.dreamlife.app.data.ImageStore
 import com.dreamlife.app.local.entity.BoardItem
 import com.dreamlife.app.local.entity.BoardItemType
 import com.dreamlife.app.repository.BoardRepository
@@ -165,22 +166,36 @@ class VisionboardViewModel(
     }
 
     /**
-     * Adds a text item at the current board center, on top of the stack, and selects it.
-     * [defaultText] comes from resources; [density] converts the center px to dp.
-     * Placeholder creation UX until content sources land in #12.
+     * Adds an item at the current board center, on top of the stack, and selects it.
+     * [density] converts the center px to dp. Placeholder creation UX until content
+     * sources land in #12.
      */
-    fun addTextItem(defaultText: String, density: Float) {
-        // Computed synchronously (main-thread confined) so two rapid adds cannot both
-        // read the same not-yet-emitted Room list and collide on zIndex. localTopZ
-        // tracks adds whose Room emission has not landed yet.
+    fun addTextItem(defaultText: String, density: Float) =
+        addItem(BoardItemType.TEXT, text = defaultText, sourceUri = null, density = density)
+
+    /** Pins an image already copied to app-private storage (see [ImageStore]). */
+    fun addImageItem(imagePath: String, density: Float) =
+        addItem(BoardItemType.IMAGE, text = null, sourceUri = imagePath, density = density)
+
+    /** Pins a bundled shape/stamp; its [BoardAsset.name] is persisted as sourceUri. */
+    fun addAssetItem(asset: BoardAsset, density: Float) =
+        addItem(asset.type, text = null, sourceUri = asset.name, density = density)
+
+    /**
+     * Shared add path. The zIndex is computed synchronously (main-thread confined) so
+     * two rapid adds cannot both read the same not-yet-emitted Room list and collide;
+     * [localTopZ] tracks adds whose Room emission has not landed yet.
+     */
+    private fun addItem(type: BoardItemType, text: String?, sourceUri: String?, density: Float) {
         val topZ = maxOf(localTopZ, _items.value.maxOfOrNull { it.zIndex } ?: 0f) + 1f
         localTopZ = topZ
         viewModelScope.launch {
             val scale = _boardScale.value
             val centerPx = Offset(-_boardPan.value.x / scale, -_boardPan.value.y / scale)
             val item = BoardItem(
-                type = BoardItemType.TEXT,
-                text = defaultText,
+                type = type,
+                sourceUri = sourceUri,
+                text = text,
                 offsetX = centerPx.x / density,
                 offsetY = centerPx.y / density,
                 zIndex = topZ
@@ -195,6 +210,15 @@ class VisionboardViewModel(
                 _error.value = VisionboardError.ADD_FAILED
             }
         }
+    }
+
+    /** Updates a TEXT item's content; persisted via the debounced flush like transforms. */
+    fun updateItemText(id: String, text: String) {
+        val current = editing[id] ?: _items.value.firstOrNull { it.id == id } ?: return
+        val updated = current.copy(text = text)
+        editing[id] = updated
+        _items.value = _items.value.map { if (it.id == id) updated else it }
+        schedulePersist()
     }
 
     fun deleteSelected() {

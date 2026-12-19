@@ -1,5 +1,6 @@
 package com.dreamlife.app.ui.visionboard
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -10,7 +11,9 @@ import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -19,6 +22,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -26,11 +30,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.selected
@@ -208,6 +216,13 @@ private fun BoardItemView(
     }
 }
 
+/** Load state for an IMAGE item's bitmap. */
+private sealed interface ItemImageState {
+    data object Loading : ItemImageState
+    data class Ready(val bitmap: ImageBitmap) : ItemImageState
+    data object Missing : ItemImageState
+}
+
 @Composable
 private fun ItemContent(item: BoardItem, selected: Boolean) {
     val shape = RoundedCornerShape(12.dp)
@@ -228,17 +243,70 @@ private fun ItemContent(item: BoardItem, selected: Boolean) {
                 style = MaterialTheme.typography.titleMedium
             )
         }
-        else -> Surface(
-            shape = shape,
-            color = MaterialTheme.colorScheme.tertiaryContainer,
-            modifier = selectionBorder.defaultMinSize(96.dp, 96.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = item.type.name,
-                    modifier = Modifier.padding(12.dp),
-                    style = MaterialTheme.typography.labelLarge
-                )
+        BoardItemType.IMAGE -> {
+            val imageState by produceState<ItemImageState>(ItemImageState.Loading, item.sourceUri) {
+                value = if (item.sourceUri == null) {
+                    ItemImageState.Missing
+                } else {
+                    BoardImageLoader.load(item.sourceUri)?.let { ItemImageState.Ready(it) }
+                        ?: ItemImageState.Missing
+                }
+            }
+            Surface(
+                shape = shape,
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = selectionBorder
+            ) {
+                when (val state = imageState) {
+                    ItemImageState.Loading -> Box(
+                        Modifier.size(200.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
+                    }
+                    is ItemImageState.Ready -> Image(
+                        bitmap = state.bitmap,
+                        contentDescription = stringResource(R.string.board_image_description),
+                        modifier = Modifier
+                            .size(200.dp)
+                            .padding(8.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                    ItemImageState.Missing -> Text(
+                        text = stringResource(R.string.image_missing),
+                        modifier = Modifier.padding(12.dp),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
+        BoardItemType.SHAPE, BoardItemType.STAMP -> {
+            val asset = remember(item.sourceUri) { BoardAssets.byName(item.sourceUri) }
+            Surface(
+                shape = shape,
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+                modifier = selectionBorder.defaultMinSize(96.dp, 96.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    if (asset != null) {
+                        Image(
+                            painter = painterResource(asset.resId),
+                            contentDescription = stringResource(asset.labelRes),
+                            modifier = Modifier
+                                .size(72.dp)
+                                .padding(12.dp),
+                            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary)
+                        )
+                    } else {
+                        // Persisted asset name no longer resolves (asset removed in an
+                        // update): fall back to a text placeholder instead of crashing.
+                        Text(
+                            text = item.type.name,
+                            modifier = Modifier.padding(12.dp),
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                }
             }
         }
     }

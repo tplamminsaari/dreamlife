@@ -14,7 +14,15 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.dreamlife.app.local.AppDatabase
+import com.dreamlife.app.local.entity.BoardItemType
 import com.dreamlife.app.ui.visionboard.VISIONBOARD_CANVAS_TAG
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 
@@ -49,10 +57,11 @@ class MainActivityTest {
         composeTestRule.onNodeWithText("Latest videos").assertIsDisplayed()
     }
 
-    @Test
+@Test
     fun addSelectDeleteItem_flow() {
-        // Add via the app bar action; the new item is auto-selected.
+        // Add via the app bar add menu; the new item is auto-selected.
         composeTestRule.onNodeWithContentDescription("Add item").performClick()
+        composeTestRule.onNode(hasText("Text", substring = false)).performClick()
         composeTestRule.waitUntil(5_000) {
             composeTestRule.onAllNodesWithText("New idea").fetchSemanticsNodes().isNotEmpty()
         }
@@ -84,6 +93,68 @@ class MainActivityTest {
         composeTestRule.onNode(hasText("Delete", substring = false)).performClick()
         composeTestRule.waitUntil(5_000) {
             composeTestRule.onAllNodesWithText("New idea").fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    fun pinTextElement_persistsToDatabase() {
+        // Opens a second Room instance on the app's database file for one-shot reads.
+        // One-shot queries always see the current file state, so no invalidation
+        // tracking is needed across the two instances.
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, "dreamlife.db").build()
+        val dao = db.boardItemDao()
+        try {
+            val idsBefore = runBlocking(Dispatchers.IO) { dao.getAllSnapshot() }.map { it.id }.toSet()
+
+            composeTestRule.onNodeWithContentDescription("Add item").performClick()
+            composeTestRule.onNode(hasText("Text", substring = false)).performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("New idea").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithContentDescription("Delete item")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // The UI emission follows the Room write, so the row must exist already.
+            val newItems = runBlocking(Dispatchers.IO) { dao.getAllSnapshot() }
+                .filter { it.id !in idsBefore }
+            assertEquals(1, newItems.size)
+            assertEquals(BoardItemType.TEXT, newItems[0].type)
+            assertEquals("New idea", newItems[0].text)
+
+            // Clean up through the UI so no leftover rows leak into other tests.
+            val createdId = newItems[0].id
+            composeTestRule.onNodeWithContentDescription("Delete item").performClick()
+            composeTestRule.onNode(hasText("Delete", substring = false)).performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("New idea").fetchSemanticsNodes().isEmpty()
+            }
+            assertNull(runBlocking(Dispatchers.IO) { dao.getById(createdId) })
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun pinShape_fromAddMenu_appearsOnCanvas() {
+        composeTestRule.onNodeWithContentDescription("Add item").performClick()
+        // Grid cell in the add menu; the menu closes on click.
+        composeTestRule.onNodeWithContentDescription("Star").performClick()
+        // The delete action appears only once the add has persisted and selected the
+        // item, which also guarantees the menu has closed (single "Star" node below).
+        composeTestRule.waitUntil(5_000) {
+            composeTestRule.onAllNodesWithContentDescription("Delete item")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithContentDescription("Star").assertIsDisplayed()
+
+        // Clean up through the UI (the new item is auto-selected after pinning).
+        composeTestRule.onNodeWithContentDescription("Delete item").performClick()
+        composeTestRule.onNode(hasText("Delete", substring = false)).performClick()
+        composeTestRule.waitUntil(5_000) {
+            composeTestRule.onAllNodesWithContentDescription("Star").fetchSemanticsNodes().isEmpty()
         }
     }
 }

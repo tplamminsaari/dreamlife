@@ -177,6 +177,60 @@ class VisionboardViewModelTest {
     }
 
     @Test
+    fun addImageItem_createsImageItemWithSourcePath() = runBlocking {
+        val viewModel = viewModel()
+        val path = "/data/user/0/com.dreamlife.app/files/board_images/picked.jpg"
+
+        viewModel.addImageItem(path, density = 1f)
+        awaitUntil { repository.getAllItemsSnapshot().isNotEmpty() }
+
+        val item = repository.getAllItemsSnapshot().first()
+        assertEquals(BoardItemType.IMAGE, item.type)
+        assertEquals(path, item.sourceUri)
+        assertNull(item.text)
+        assertEquals(item.id, viewModel.selectedId.value)
+    }
+
+    @Test
+    fun addAssetItem_createsShapeWithAssetName() = runBlocking {
+        val viewModel = viewModel()
+        val star = BoardAssets.byName("star")!!
+
+        viewModel.addAssetItem(star, density = 1f)
+        awaitUntil { repository.getAllItemsSnapshot().isNotEmpty() }
+
+        val item = repository.getAllItemsSnapshot().first()
+        assertEquals(BoardItemType.SHAPE, item.type)
+        assertEquals("star", item.sourceUri)
+        assertNull(item.text)
+    }
+
+    @Test
+    fun addAssetItem_createsStampWithAssetName() = runBlocking {
+        val viewModel = viewModel()
+        val heart = BoardAssets.byName("heart")!!
+
+        viewModel.addAssetItem(heart, density = 1f)
+        awaitUntil { repository.getAllItemsSnapshot().isNotEmpty() }
+
+        val item = repository.getAllItemsSnapshot().first()
+        assertEquals(BoardItemType.STAMP, item.type)
+        assertEquals("heart", item.sourceUri)
+    }
+
+    @Test
+    fun updateItemText_updatesInMemoryAndPersists() = runBlocking {
+        repository.upsertItem(BoardItem(id = "t1", type = BoardItemType.TEXT, text = "Old"))
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.updateItemText("t1", "New text")
+
+        assertEquals("New text", viewModel.items.value.first { it.id == "t1" }.text)
+        awaitUntil { repository.getItemById("t1")?.text == "New text" }
+    }
+
+    @Test
     fun deleteSelected_removesItemAndClearsSelection() = runBlocking {
         repository.upsertItem(BoardItem(id = "b5", type = BoardItemType.TEXT, text = "Delete me"))
         val viewModel = viewModel()

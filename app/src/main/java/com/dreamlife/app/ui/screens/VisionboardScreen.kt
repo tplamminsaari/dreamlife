@@ -2,20 +2,33 @@ package com.dreamlife.app.ui.screens
 
 import android.os.SystemClock
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -30,25 +43,38 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dreamlife.app.R
+import com.dreamlife.app.data.ImageStore
+import com.dreamlife.app.local.entity.BoardItemType
 import com.dreamlife.app.repository.BoardRepository
 import com.dreamlife.app.ui.export.ExportImportController
 import com.dreamlife.app.ui.export.ExportImportMenu
+import com.dreamlife.app.ui.visionboard.BoardAsset
+import com.dreamlife.app.ui.visionboard.BoardAssets
 import com.dreamlife.app.ui.visionboard.VisionboardCanvas
 import com.dreamlife.app.ui.visionboard.VisionboardError
 import com.dreamlife.app.ui.visionboard.VisionboardViewModel
 import com.dreamlife.app.ui.visionboard.VisionboardViewModelFactory
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/** Package of the Gemini app; null launch intent means it is not installed. */
+private const val GEMINI_PACKAGE = "com.google.android.apps.bard"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -58,11 +84,17 @@ fun VisionboardScreen(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
+    val imageStore = remember(context) { ImageStore(context) }
     val factory = remember(boardRepository) { VisionboardViewModelFactory(boardRepository) }
     val viewModel: VisionboardViewModel = viewModel(factory = factory)
+    val items by viewModel.items.collectAsState()
     val selectedId by viewModel.selectedId.collectAsState()
+    val selectedItem = items.firstOrNull { it.id == selectedId }
     val error by viewModel.error.collectAsState()
     var pendingDelete by remember { mutableStateOf(false) }
+    var addMenuOpen by remember { mutableStateOf(false) }
+    var editDialogOpen by remember { mutableStateOf(false) }
+    var editText by remember { mutableStateOf("") }
 
     // Top app bar overlays the full-bleed canvas and auto-hides while panning,
     // returning shortly after the last board gesture.
@@ -98,6 +130,23 @@ fun VisionboardScreen(
         viewModel.dismissError()
     }
 
+    // Android Photo Picker: no storage permission needed. The picked content:// URI is
+    // transient, so the image is copied into app-private storage before pinning.
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val path = try {
+                withContext(Dispatchers.IO) { imageStore.copyToPrivateStorage(uri).absolutePath }
+            } catch (e: Exception) {
+                Toast.makeText(context, context.getString(R.string.image_load_failed), Toast.LENGTH_LONG).show()
+                null
+            }
+            if (path != null) viewModel.addImageItem(path, density)
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
         VisionboardCanvas(
             viewModel = viewModel,
@@ -113,16 +162,100 @@ fun VisionboardScreen(
             exit = slideOutVertically()
         ) {
             TopAppBar(
-                title = { Text(stringResource(R.string.nav_visionboard)) },
+                title = {
+                    Text(
+                        text = stringResource(R.string.nav_visionboard),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
                 actions = {
-                    // Placeholder creation UX until content sources land in #12.
-                    IconButton(onClick = {
-                        viewModel.addTextItem(
-                            defaultText = context.getString(R.string.new_item_text),
-                            density = density
-                        )
-                    }) {
-                        Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_item))
+                    // One add menu keeps the bar usable on narrow portrait screens:
+                    // direct icons for every content source would overflow the bar
+                    // once the selection-dependent Edit/Delete actions appear.
+                    Box {
+                        IconButton(onClick = { addMenuOpen = true }) {
+                            Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_item))
+                        }
+                        DropdownMenu(
+                            expanded = addMenuOpen,
+                            onDismissRequest = { addMenuOpen = false }
+                        ) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.menu_add_text)) },
+                                onClick = {
+                                    addMenuOpen = false
+                                    viewModel.addTextItem(
+                                        defaultText = context.getString(R.string.new_item_text),
+                                        density = density
+                                    )
+                                }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.menu_add_gallery)) },
+                                onClick = {
+                                    addMenuOpen = false
+                                    photoPicker.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                }
+                            )
+                            // Gemini flow: the Gemini app cannot hand a generated image
+                            // back to another app directly, so the round-trip is: launch
+                            // Gemini, the user generates and saves the image to the
+                            // gallery, returns here, and pins it via the gallery action.
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.menu_add_gemini)) },
+                                onClick = {
+                                    addMenuOpen = false
+                                    val intent = context.packageManager.getLaunchIntentForPackage(GEMINI_PACKAGE)
+                                    if (intent != null) {
+                                        context.startActivity(intent)
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.gemini_not_installed),
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
+                                }
+                            )
+                            HorizontalDivider()
+                            Text(
+                                text = stringResource(R.string.shapes_section),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                            Row(Modifier.padding(horizontal = 8.dp)) {
+                                BoardAssets.shapes.forEach { asset ->
+                                    AssetGridCell(asset) {
+                                        addMenuOpen = false
+                                        viewModel.addAssetItem(asset, density)
+                                    }
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.stamps_section),
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
+                            )
+                            Row(Modifier.padding(horizontal = 8.dp)) {
+                                BoardAssets.stamps.forEach { asset ->
+                                    AssetGridCell(asset) {
+                                        addMenuOpen = false
+                                        viewModel.addAssetItem(asset, density)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (selectedItem?.type == BoardItemType.TEXT) {
+                        IconButton(onClick = {
+                            editText = selectedItem.text.orEmpty()
+                            editDialogOpen = true
+                        }) {
+                            Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.edit_item))
+                        }
                     }
                     IconButton(onClick = { viewModel.recenterBoard() }) {
                         Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.recenter_board))
@@ -159,6 +292,46 @@ fun VisionboardScreen(
                     Text(stringResource(R.string.cancel))
                 }
             }
+        )
+    }
+
+    if (editDialogOpen && selectedItem != null) {
+        AlertDialog(
+            onDismissRequest = { editDialogOpen = false },
+            title = { Text(stringResource(R.string.edit_item_title)) },
+            text = {
+                OutlinedTextField(
+                    value = editText,
+                    onValueChange = { editText = it },
+                    maxLines = 4
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    editDialogOpen = false
+                    viewModel.updateItemText(selectedItem.id, editText)
+                }) {
+                    Text(stringResource(R.string.save))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editDialogOpen = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+}
+
+/** Grid cell for the add menu's shape/stamp rows: icon with its label as description. */
+@Composable
+private fun AssetGridCell(asset: BoardAsset, onClick: () -> Unit) {
+    IconButton(onClick = onClick) {
+        Image(
+            painter = painterResource(asset.resId),
+            contentDescription = stringResource(asset.labelRes),
+            modifier = Modifier.size(24.dp),
+            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary)
         )
     }
 }
