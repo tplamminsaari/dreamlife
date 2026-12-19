@@ -4,7 +4,6 @@
     <string name="nav_visionboard">Visionboard</string>
     <string name="nav_journaling">Journaling</string>
     <string name="nav_youtube">YouTube</string>
-    <string name="visionboard_placeholder">Visionboard canvas</string>
     <string name="journaling_placeholder">Journal cards</string>
     <string name="youtube_placeholder">Latest videos</string>
     <string name="more_actions">More actions</string>
@@ -21,4 +20,16 @@
     <string name="unexpected_error">Something went wrong. Please try again.</string>
     <string name="no_export_found">No export found in this Drive account. Export first.</string>
     <string name="export_too_large">The export file is too large to import.</string>
+    <string name="add_item">Add item</string>
+    <string name="delete_item">Delete item</string>
+    <string name="delete_item_title">Delete item?</string>
+    <string name="new_item_text">New idea</string>
+    <string name="recenter_board">Recenter board</string>
+    <string name="delete_item_confirm">Delete this item? This cannot be undone.</string>
+    <string name="delete_confirm">Delete</string>
+    <string name="cancel">Cancel</string>
+    <string name="error_save_failed">Could not save changes</string>
+    <string name="error_add_failed">Could not add item</string>
+    <string name="error_delete_failed">Could not delete item</string>
+    <string name="select_item">Select item</string>
 </resources>

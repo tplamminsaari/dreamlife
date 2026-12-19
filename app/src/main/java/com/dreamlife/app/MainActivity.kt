@@ -29,6 +29,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.dreamlife.app.repository.BoardRepository
 import com.dreamlife.app.ui.export.ExportImportController
 import com.dreamlife.app.ui.navigation.Screen
 import com.dreamlife.app.ui.navigation.bottomNavScreens
@@ -48,7 +49,8 @@ class MainActivity : ComponentActivity() {
             DreamlifeTheme {
                 DreamlifeApp(
                     isLargeScreen = windowSizeClass.widthSizeClass >= WindowWidthSizeClass.Medium,
-                    exportImportController = app.exportImportController
+                    exportImportController = app.exportImportController,
+                    boardRepository = app.boardRepository
                 )
             }
         }
@@ -56,7 +58,11 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun DreamlifeApp(isLargeScreen: Boolean, exportImportController: ExportImportController?) {
+fun DreamlifeApp(
+    isLargeScreen: Boolean,
+    exportImportController: ExportImportController?,
+    boardRepository: BoardRepository
+) {
     val navController = rememberNavController()
 
     Surface(
@@ -64,9 +70,9 @@ fun DreamlifeApp(isLargeScreen: Boolean, exportImportController: ExportImportCon
         color = MaterialTheme.colorScheme.background
     ) {
         if (isLargeScreen) {
-            LargeScreenLayout(navController, exportImportController)
+            LargeScreenLayout(navController, exportImportController, boardRepository)
         } else {
-            SmallScreenLayout(navController, exportImportController)
+            SmallScreenLayout(navController, exportImportController, boardRepository)
         }
     }
 }
@@ -74,7 +80,8 @@ fun DreamlifeApp(isLargeScreen: Boolean, exportImportController: ExportImportCon
 @Composable
 private fun SmallScreenLayout(
     navController: NavHostController,
-    exportImportController: ExportImportController?
+    exportImportController: ExportImportController?,
+    boardRepository: BoardRepository
 ) {
     Scaffold(
         bottomBar = {
@@ -93,6 +100,7 @@ private fun SmallScreenLayout(
         AppNavHost(
             navController = navController,
             exportImportController = exportImportController,
+            boardRepository = boardRepository,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(contentPadding)
@@ -103,7 +111,8 @@ private fun SmallScreenLayout(
 @Composable
 private fun LargeScreenLayout(
     navController: NavHostController,
-    exportImportController: ExportImportController?
+    exportImportController: ExportImportController?,
+    boardRepository: BoardRepository
 ) {
     Row(modifier = Modifier.fillMaxSize()) {
         NavigationRail {
@@ -119,6 +128,7 @@ private fun LargeScreenLayout(
         AppNavHost(
             navController = navController,
             exportImportController = exportImportController,
+            boardRepository = boardRepository,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxSize()
@@ -152,6 +162,7 @@ private fun NavItems(
 private fun AppNavHost(
     navController: NavHostController,
     exportImportController: ExportImportController?,
+    boardRepository: BoardRepository,
     modifier: Modifier = Modifier
 ) {
     NavHost(
@@ -159,7 +170,9 @@ private fun AppNavHost(
         startDestination = Screen.Visionboard.route,
         modifier = modifier
     ) {
-        composable(Screen.Visionboard.route) { VisionboardScreen(exportImportController) }
+        composable(Screen.Visionboard.route) {
+            VisionboardScreen(boardRepository, exportImportController)
+        }
         composable(Screen.Journaling.route) { JournalingScreen(exportImportController) }
         composable(Screen.Youtube.route) { YoutubeScreen(exportImportController) }
     }

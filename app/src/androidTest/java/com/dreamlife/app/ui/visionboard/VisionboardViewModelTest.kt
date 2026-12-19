@@ -1,0 +1,256 @@
+package com.dreamlife.app.ui.visionboard
+
+import android.content.Context
+import androidx.compose.ui.geometry.Offset
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.dreamlife.app.local.AppDatabase
+import com.dreamlife.app.local.entity.BoardItem
+import com.dreamlife.app.local.entity.BoardItemType
+import com.dreamlife.app.repository.BoardRepository
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/** ViewModel behavior against a real (file-backed) Room database on the emulator. */
+@RunWith(AndroidJUnit4::class)
+class VisionboardViewModelTest {
+
+    private companion object {
+        const val DB_NAME = "visionboard-viewmodel-test.db"
+        const val DEBOUNCE_MS = 80L
+    }
+
+    private lateinit var context: Context
+    private lateinit var db: AppDatabase
+    private lateinit var repository: BoardRepository
+    private lateinit var store: ViewModelStore
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        context.deleteDatabase(DB_NAME)
+        db = Room.databaseBuilder(context, AppDatabase::class.java, DB_NAME).build()
+        repository = BoardRepository(db.boardItemDao())
+        store = ViewModelStore()
+    }
+
+    @After
+    fun tearDown() {
+        // Clears the ViewModelScope collectors before the database closes so a
+        // leaking collector cannot fail an unrelated test.
+        store.clear()
+        db.close()
+        context.deleteDatabase(DB_NAME)
+    }
+
+    /** Store-backed so [tearDown] can cancel the viewModelScope. */
+    private fun viewModel(debounceMs: Long = DEBOUNCE_MS): VisionboardViewModel {
+        val factory = viewModelFactory {
+            initializer { VisionboardViewModel(repository, persistDebounceMs = debounceMs) }
+        }
+        return ViewModelProvider(store, factory)[VisionboardViewModel::class.java]
+    }
+
+    /** Polls until [predicate] holds instead of fixed sleeps (no flakes on loaded emulators). */
+    private suspend fun awaitUntil(predicate: suspend () -> Boolean) = withTimeout(5_000) {
+        while (!predicate()) delay(20)
+    }
+
+    @Test
+    fun itemTransform_persistsAfterDebounce() = runBlocking {
+        repository.upsertItem(BoardItem(id = "b3", type = BoardItemType.TEXT, text = "VM"))
+        // Longer debounce so the "not yet persisted" assertion cannot flake.
+        val viewModel = viewModel(debounceMs = 500L)
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.onItemTransform("b3", Offset(100f, 50f), zoom = 2f, rotation = 30f, density = 1f)
+
+        // Debounce has not elapsed: Room still has the original values...
+        assertEquals(0f, repository.getItemById("b3")?.offsetX ?: -1f, 0.001f)
+        // ...but the in-memory state already reflects the gesture.
+        assertEquals(100f, viewModel.items.value.first { it.id == "b3" }.offsetX, 0.001f)
+
+        awaitUntil { repository.getItemById("b3")?.offsetX == 100f }
+        val saved = repository.getItemById("b3")!!
+        assertEquals(50f, saved.offsetY, 0.001f)
+        assertEquals(2f, saved.scale, 0.001f)
+        assertEquals(30f, saved.rotation, 0.001f)
+    }
+
+    @Test
+    fun itemTransform_convertsLocalPanByItemScaleAndRotation() = runBlocking {
+        // Item at 2x scale, rotated 90 degrees: local (10, 0) -> board (0, 20).
+        repository.upsertItem(
+            BoardItem(id = "b4", type = BoardItemType.TEXT, text = "T", scale = 2f, rotation = 90f)
+        )
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.onItemTransform("b4", Offset(10f, 0f), zoom = 1f, rotation = 0f, density = 1f)
+        awaitUntil { repository.getItemById("b4")?.offsetY == 20f }
+
+        val saved = repository.getItemById("b4")!!
+        assertEquals(0f, saved.offsetX, 0.001f)
+        assertEquals(20f, saved.offsetY, 0.001f)
+    }
+
+    @Test
+    fun itemTransform_storesDpNotPx() = runBlocking {
+        repository.upsertItem(BoardItem(id = "b6", type = BoardItemType.TEXT, text = "Dense"))
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        // At density 2, a 100 px local drag (scale 1, no rotation) stores 50 dp.
+        viewModel.onItemTransform("b6", Offset(100f, 0f), zoom = 1f, rotation = 0f, density = 2f)
+        awaitUntil { repository.getItemById("b6")?.offsetX == 50f }
+    }
+
+    @Test
+    fun multiItemEdits_bothPersisted() = runBlocking {
+        // Regression: a single shared persist job used to let editing item B cancel
+        // item A's pending write, silently losing A's transform on restart.
+        repository.upsertItems(
+            listOf(
+                BoardItem(id = "a", type = BoardItemType.TEXT, text = "A"),
+                BoardItem(id = "b", type = BoardItemType.TEXT, text = "B")
+            )
+        )
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.size == 2 }
+
+        viewModel.onItemTransform("a", Offset(10f, 0f), zoom = 1f, rotation = 0f, density = 1f)
+        delay(20) // within the debounce window: B's edit must not cancel A's flush
+        viewModel.onItemTransform("b", Offset(0f, 20f), zoom = 1f, rotation = 0f, density = 1f)
+
+        awaitUntil {
+            repository.getItemById("a")?.offsetX == 10f && repository.getItemById("b")?.offsetY == 20f
+        }
+    }
+
+    @Test
+    fun addTextItem_createsAtBoardCenterOnTopAndSelects() = runBlocking {
+        val viewModel = viewModel()
+
+        viewModel.addTextItem(defaultText = "New idea", density = 1f)
+        awaitUntil { repository.getAllItemsSnapshot().isNotEmpty() }
+
+        val items = repository.getAllItemsSnapshot()
+        assertEquals(1, items.size)
+        assertEquals(BoardItemType.TEXT, items[0].type)
+        assertEquals("New idea", items[0].text)
+        assertEquals(1f, items[0].zIndex, 0.001f)
+        assertEquals(items[0].id, viewModel.selectedId.value)
+        // Board at rest (pan=0, scale=1): board center is the origin.
+        assertEquals(0f, items[0].offsetX, 0.001f)
+        assertEquals(0f, items[0].offsetY, 0.001f)
+    }
+
+    @Test
+    fun addTextItem_placesAtBoardCenterUnderPanAndZoom() = runBlocking {
+        val viewModel = viewModel()
+        val center = Offset(500f, 500f)
+        // Zoom first (focal == center keeps pan at 0), then pan: scale 2, pan (100, 50).
+        viewModel.onBoardGesture(pan = Offset.Zero, zoom = 2f, focalScreen = center, center = center)
+        viewModel.onBoardGesture(pan = Offset(100f, 50f), zoom = 1f, focalScreen = center, center = center)
+        assertEquals(Offset(100f, 50f), viewModel.boardPan.value)
+        assertEquals(2f, viewModel.boardScale.value, 0.001f)
+
+        viewModel.addTextItem(defaultText = "Centered", density = 1f)
+        awaitUntil { repository.getAllItemsSnapshot().isNotEmpty() }
+
+        val item = repository.getAllItemsSnapshot().first()
+        // The board point under the canvas center is -pan/scale = (-50, -25).
+        assertEquals(-50f, item.offsetX, 0.001f)
+        assertEquals(-25f, item.offsetY, 0.001f)
+    }
+
+    @Test
+    fun deleteSelected_removesItemAndClearsSelection() = runBlocking {
+        repository.upsertItem(BoardItem(id = "b5", type = BoardItemType.TEXT, text = "Delete me"))
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.selectItem("b5")
+        viewModel.deleteSelected()
+        awaitUntil { repository.getItemById("b5") == null }
+
+        assertNull(viewModel.selectedId.value)
+    }
+
+    @Test
+    fun deleteSelected_flushesOtherPendingEdits() = runBlocking {
+        repository.upsertItems(
+            listOf(
+                BoardItem(id = "x", type = BoardItemType.TEXT, text = "X"),
+                BoardItem(id = "y", type = BoardItemType.TEXT, text = "Y")
+            )
+        )
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.size == 2 }
+
+        viewModel.onItemTransform("x", Offset(33f, 0f), zoom = 1f, rotation = 0f, density = 1f)
+        viewModel.selectItem("y")
+        viewModel.deleteSelected() // must not silently drop x's pending write
+
+        awaitUntil { repository.getItemById("x")?.offsetX == 33f }
+        awaitUntil { repository.getItemById("y") == null }
+    }
+
+    @Test
+    fun boardGesture_updatesPanScaleAndRecenter() = runBlocking {
+        val viewModel = viewModel()
+        val center = Offset(500f, 500f)
+
+        viewModel.onBoardGesture(pan = Offset(30f, 40f), zoom = 1f, focalScreen = center, center = center)
+        assertEquals(Offset(30f, 40f), viewModel.boardPan.value)
+        assertEquals(1f, viewModel.boardScale.value, 0.001f)
+
+        viewModel.onBoardGesture(pan = Offset.Zero, zoom = 2f, focalScreen = center, center = center)
+        assertEquals(2f, viewModel.boardScale.value, 0.001f)
+
+        viewModel.recenterBoard()
+        assertEquals(Offset.Zero, viewModel.boardPan.value)
+        assertEquals(1f, viewModel.boardScale.value, 0.001f)
+    }
+
+    @Test
+    fun flushPendingEdits_writesWithoutWaitingForDebounce() = runBlocking {
+        repository.upsertItem(BoardItem(id = "f1", type = BoardItemType.TEXT, text = "F"))
+        // Long debounce: only an explicit flush can persist within the test timeout.
+        val viewModel = viewModel(debounceMs = 60_000L)
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.onItemTransform("f1", Offset(10f, 0f), zoom = 1f, rotation = 0f, density = 1f)
+        viewModel.flushPendingEdits()
+
+        awaitUntil { repository.getItemById("f1")?.offsetX == 10f }
+    }
+
+    @Test
+    fun itemTransform_rotationWrapsIntoZeroUntil360() = runBlocking {
+        repository.upsertItem(
+            BoardItem(id = "r1", type = BoardItemType.TEXT, text = "R", rotation = 350f)
+        )
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.onItemTransform("r1", Offset.Zero, zoom = 1f, rotation = 20f, density = 1f)
+        assertEquals(10f, viewModel.items.value.first { it.id == "r1" }.rotation, 0.001f)
+
+        // Counter-clockwise past 0 must wrap to 350, not store -10.
+        viewModel.onItemTransform("r1", Offset.Zero, zoom = 1f, rotation = -20f, density = 1f)
+        assertEquals(350f, viewModel.items.value.first { it.id == "r1" }.rotation, 0.001f)
+    }
+}
