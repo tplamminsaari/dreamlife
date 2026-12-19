@@ -27,7 +27,7 @@ All data is stored locally on the phone. The user can export all data to Google 
 | Image generation | Intent to the Gemini app | per concept |
 | Google Drive | Google Sign-In (Credential Manager) + Drive API v3 | export = upload one JSON file, import = download + upsert by ID |
 | DI | Manual (simple factory in `App`/`Application`) | keep it dependency-free; revisit Hilt only if the graph grows |
-| Testing | JUnit 5, Compose UI tests, Room instrumented tests | plus Robolectric if view-model tests need Android framework |
+| Testing | JUnit 5 (unit tests), JUnit 4 (`AndroidJUnit4`) for instrumented Room/Compose UI tests — JUnit 5 needs an extra plugin on device | plus Robolectric if view-model tests need Android framework |
 | CI | GitHub Actions | lint, unit tests, `assembleDebug` on every PR |
 | Dev environment | Android Studio (latest stable), JDK 17, Gradle Kotlin DSL + version catalog, Android Emulator | test on emulator and a physical device, both orientations |
 | Collaboration | Git + GitHub; task board in GitHub Projects; PR per task on `feature/<task-id>` branches (see `AGENTS.md`) | agent-labeled tasks are worked with Mistral Vibe, reviewed by the project-local `reviewer` subagent (`.vibe/agents/reviewer.toml`) |
@@ -109,6 +109,7 @@ classDiagram
     +Float offsetX, offsetY
     +Float rotation
     +Float scale
+    +Float zIndex
   }
   class JournalEntry {
     +UUID id

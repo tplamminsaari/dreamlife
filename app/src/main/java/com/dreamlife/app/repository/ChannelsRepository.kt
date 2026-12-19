@@ -1,0 +1,104 @@
+package com.dreamlife.app.repository
+
+import androidx.room.withTransaction
+import com.dreamlife.app.local.AppDatabase
+import com.dreamlife.app.local.entity.CachedVideo
+import com.dreamlife.app.local.entity.YoutubeChannel
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * Gateway to the channels/videos tables. Multi-step operations run inside
+ * [AppDatabase.withTransaction] so the read-then-write upsert logic is atomic with
+ * respect to other writers (e.g. a WorkManager refresh racing a user deleting a channel).
+ *
+ * "Uuid" methods take the local UUID PK; "ChannelId"/"VideoId" methods take the
+ * YouTube-side id. The two are not interchangeable.
+ */
+class ChannelsRepository(private val db: AppDatabase) {
+
+    private val channelDao get() = db.youtubeChannelDao()
+    private val videoDao get() = db.cachedVideoDao()
+
+    // Channel operations
+
+    fun getAllChannels(): Flow<List<YoutubeChannel>> = channelDao.getAll()
+
+    suspend fun getChannelByUuid(id: String): YoutubeChannel? = channelDao.getById(id)
+
+    suspend fun getChannelByChannelId(channelId: String): YoutubeChannel? =
+        channelDao.getByChannelId(channelId)
+
+    /**
+     * Adds a channel, reusing the existing row's UUID when the YouTube channelId is
+     * already known, so the unique index is never violated and the UUID stays stable
+     * for export/import.
+     */
+    suspend fun upsertChannel(channel: YoutubeChannel) = db.withTransaction {
+        upsertChannelInTransaction(channel)
+    }
+
+    suspend fun upsertChannels(channels: List<YoutubeChannel>) = db.withTransaction {
+        channels.forEach { upsertChannelInTransaction(it) }
+    }
+
+    private suspend fun upsertChannelInTransaction(channel: YoutubeChannel) {
+        val existing = channelDao.getByChannelId(channel.channelId)
+        channelDao.upsert(if (existing != null) channel.copy(id = existing.id) else channel)
+    }
+
+    suspend fun updateChannel(channel: YoutubeChannel) = channelDao.update(channel)
+
+    suspend fun deleteChannel(channel: YoutubeChannel) = channelDao.delete(channel)
+
+    suspend fun deleteChannelByUuid(id: String) = channelDao.deleteById(id)
+
+    suspend fun deleteAllChannels() = channelDao.deleteAll()
+
+    // Cached video operations
+
+    fun getAllVideos(): Flow<List<CachedVideo>> = videoDao.getAll()
+
+    fun getVideosForChannel(channelId: String): Flow<List<CachedVideo>> =
+        videoDao.getForChannel(channelId)
+
+    fun getVideosPublishedSince(since: Long): Flow<List<CachedVideo>> =
+        videoDao.getPublishedSince(since)
+
+    suspend fun getVideoByUuid(id: String): CachedVideo? = videoDao.getById(id)
+
+    suspend fun getVideoByVideoId(videoId: String): CachedVideo? = videoDao.getByVideoId(videoId)
+
+    /**
+     * Inserts or updates a cached video, reusing the existing row's UUID when the
+     * videoId is already cached so the unique index is never violated.
+     *
+     * Videos whose [CachedVideo.channelId] has no matching channel row are skipped:
+     * a refresh racing a channel deletion must not crash, and a deleted channel's
+     * videos must not be re-cached. Import flows must upsert channels before videos.
+     */
+    suspend fun upsertVideo(video: CachedVideo) = db.withTransaction {
+        upsertVideoInTransaction(video)
+    }
+
+    suspend fun upsertVideos(videos: List<CachedVideo>) = db.withTransaction {
+        videos.forEach { upsertVideoInTransaction(it) }
+    }
+
+    private suspend fun upsertVideoInTransaction(video: CachedVideo) {
+        if (channelDao.getByChannelId(video.channelId) == null) return
+        val existing = videoDao.getByVideoId(video.videoId)
+        videoDao.upsert(if (existing != null) video.copy(id = existing.id) else video)
+    }
+
+    suspend fun updateVideo(video: CachedVideo) = videoDao.update(video)
+
+    suspend fun deleteVideo(video: CachedVideo) = videoDao.delete(video)
+
+    suspend fun deleteVideoByUuid(id: String) = videoDao.deleteById(id)
+
+    suspend fun deleteVideosForChannel(channelId: String) = videoDao.deleteForChannel(channelId)
+
+    suspend fun deleteVideosOlderThan(before: Long) = videoDao.deleteOlderThan(before)
+
+    suspend fun deleteAllVideos() = videoDao.deleteAll()
+}
