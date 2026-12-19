@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,12 +31,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dreamlife.app.R
 import com.dreamlife.app.repository.BoardRepository
 import com.dreamlife.app.ui.export.ExportImportController
 import com.dreamlife.app.ui.export.ExportImportMenu
 import com.dreamlife.app.ui.visionboard.VisionboardCanvas
+import com.dreamlife.app.ui.visionboard.VisionboardError
 import com.dreamlife.app.ui.visionboard.VisionboardViewModel
 import com.dreamlife.app.ui.visionboard.VisionboardViewModelFactory
 import kotlinx.coroutines.CoroutineScope
@@ -68,11 +73,26 @@ fun VisionboardScreen(
         )
     }
 
-    LaunchedEffect(error) {
-        if (error != null) {
-            Toast.makeText(context, error, Toast.LENGTH_LONG).show()
-            viewModel.dismissError()
+    // Flush pending edits when leaving the screen: viewModelScope is already
+    // cancelled by the time onCleared runs, so ON_STOP is the last reliable chance.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(viewModel, lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) viewModel.flushPendingEdits()
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    LaunchedEffect(error) {
+        val cause = error ?: return@LaunchedEffect
+        val message = when (cause) {
+            VisionboardError.SAVE_FAILED -> context.getString(R.string.error_save_failed)
+            VisionboardError.ADD_FAILED -> context.getString(R.string.error_add_failed)
+            VisionboardError.DELETE_FAILED -> context.getString(R.string.error_delete_failed)
+        }
+        Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+        viewModel.dismissError()
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -141,9 +161,11 @@ fun VisionboardScreen(
 }
 
 /**
- * Debounces top-app-bar visibility: hides on interaction and shows again after
- * [HIDE_DELAY_MS] without further interaction. Plain class so the Job is never held
- * in Compose state.
+ * Debounces top-app-bar visibility: hides on the first interaction of a gesture and
+ * shows again after [HIDE_DELAY_MS] without further interaction. Plain class so the
+ * Job is never held in Compose state. Per-frame calls only update a timestamp; a
+ * single waiter coroutine per gesture re-checks it, so ~60 calls/s stay cheap and
+ * onHide/onShow fire only on actual transitions.
  */
 private class AppBarAutoHide(
     private val scope: CoroutineScope,
@@ -155,13 +177,25 @@ private class AppBarAutoHide(
     }
 
     private var job: Job? = null
+    private var hidden = false
+    private var lastInteractMs = 0L
 
     fun onInteract() {
-        onHide()
-        job?.cancel()
+        lastInteractMs = android.os.SystemClock.uptimeMillis()
+        if (!hidden) {
+            hidden = true
+            onHide()
+        }
+        if (job?.isActive == true) return
         job = scope.launch {
-            delay(HIDE_DELAY_MS)
-            onShow()
+            while (true) {
+                delay(HIDE_DELAY_MS)
+                if (android.os.SystemClock.uptimeMillis() - lastInteractMs >= HIDE_DELAY_MS) {
+                    hidden = false
+                    onShow()
+                    break
+                }
+            }
         }
     }
 }

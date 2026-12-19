@@ -7,12 +7,18 @@ import androidx.lifecycle.viewModelScope
 import com.dreamlife.app.local.entity.BoardItem
 import com.dreamlife.app.local.entity.BoardItemType
 import com.dreamlife.app.repository.BoardRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** User-facing failure causes; the screen resolves them to string resources. */
+enum class VisionboardError { SAVE_FAILED, ADD_FAILED, DELETE_FAILED }
 
 /**
  * State for the visionboard canvas: board pan/zoom, item list, and selection.
@@ -27,6 +33,8 @@ import kotlinx.coroutines.launch
  * densities and screen sizes; [density] parameters convert at the edges.
  *
  * All public functions are main-thread confined (plain fields, no synchronization).
+ * All Room writes go through [writeMutex] so a delete can never be overtaken by an
+ * in-flight upsert of the same row.
  */
 class VisionboardViewModel(
     private val repository: BoardRepository,
@@ -49,12 +57,13 @@ class VisionboardViewModel(
     private val _boardScale = MutableStateFlow(1f)
     val boardScale: StateFlow<Float> = _boardScale.asStateFlow()
 
-    private val _error = MutableStateFlow<String?>(null)
-    val error: StateFlow<String?> = _error.asStateFlow()
+    private val _error = MutableStateFlow<VisionboardError?>(null)
+    val error: StateFlow<VisionboardError?> = _error.asStateFlow()
 
     /** In-progress edits not yet persisted; merged over Room emissions. */
     private val editing = mutableMapOf<String, BoardItem>()
     private var persistJob: Job? = null
+    private val writeMutex = Mutex()
 
     init {
         viewModelScope.launch {
@@ -105,7 +114,9 @@ class VisionboardViewModel(
             offsetX = current.offsetX + deltaPx.x / density,
             offsetY = current.offsetY + deltaPx.y / density,
             scale = VisionboardMath.clampItemScale(current.scale * zoom),
-            rotation = (current.rotation + rotation) % 360f
+            // Normalize to [0, 360): Kotlin's % keeps the dividend's sign, so a
+            // counter-clockwise turn past 0 would otherwise store a negative angle.
+            rotation = ((current.rotation + rotation) % 360f + 360f) % 360f
         )
         editing[id] = updated
         _items.value = _items.value.map { if (it.id == id) updated else it }
@@ -117,15 +128,37 @@ class VisionboardViewModel(
         persistJob?.cancel()
         persistJob = viewModelScope.launch {
             delay(persistDebounceMs)
-            val toSave = editing.values.toList()
-            if (toSave.isEmpty()) return@launch
-            runCatching {
-                repository.upsertItems(toSave)
-                editing.clear()
-            }.onFailure { e ->
-                Log.e(TAG, "Failed to persist item edits", e)
-                _error.value = "Could not save changes"
-            }
+            flushEditing()
+        }
+    }
+
+    /**
+     * Writes all pending edits immediately, cancelling the debounce. Called at gesture
+     * end and from the screen on ON_STOP so a kill right after a drag cannot lose the
+     * transform inside the debounce window.
+     */
+    fun flushPendingEdits() {
+        persistJob?.cancel()
+        persistJob = viewModelScope.launch { flushEditing() }
+    }
+
+    /**
+     * Snapshots and writes every pending edit under [writeMutex], then clears the
+     * overlay. Main-thread confinement makes the snapshot/clear pair atomic with
+     * respect to [onItemTransform]: a reschedule either cancels this flush before
+     * the clear (the new job re-flushes everything) or runs after it.
+     */
+    private suspend fun flushEditing() {
+        val toSave = editing.values.toList()
+        if (toSave.isEmpty()) return
+        try {
+            writeMutex.withLock { repository.upsertItems(toSave) }
+            editing.clear()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to persist item edits", e)
+            _error.value = VisionboardError.SAVE_FAILED
         }
     }
 
@@ -146,12 +179,14 @@ class VisionboardViewModel(
                 offsetY = centerPx.y / density,
                 zIndex = topZ + 1f
             )
-            runCatching {
-                repository.upsertItem(item)
+            try {
+                writeMutex.withLock { repository.upsertItem(item) }
                 _selectedId.value = item.id
-            }.onFailure { e ->
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 Log.e(TAG, "Failed to add item", e)
-                _error.value = "Could not add item"
+                _error.value = VisionboardError.ADD_FAILED
             }
         }
     }
@@ -162,11 +197,15 @@ class VisionboardViewModel(
         editing.remove(id)
         schedulePersist() // flush any OTHER pending edits; never cancel them silently
         viewModelScope.launch {
-            runCatching {
-                repository.deleteItemById(id)
-            }.onFailure { e ->
+            try {
+                // Serialized with flushes: an in-flight upsert of this row always
+                // lands before the delete, so the row cannot be resurrected.
+                writeMutex.withLock { repository.deleteItemById(id) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
                 Log.e(TAG, "Failed to delete item", e)
-                _error.value = "Could not delete item"
+                _error.value = VisionboardError.DELETE_FAILED
             }
         }
     }

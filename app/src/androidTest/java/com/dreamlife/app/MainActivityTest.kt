@@ -1,6 +1,8 @@
 package com.dreamlife.app
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -21,9 +23,11 @@ class MainActivityTest {
 
     @Test
     fun bottomNavShowsAllThreeDestinations() {
-        composeTestRule.onNodeWithText("Visionboard").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Journaling").assertIsDisplayed()
-        composeTestRule.onNodeWithText("YouTube").assertIsDisplayed()
+        // "Visionboard" also appears as the screen's top-app-bar title; match the
+        // bottom-nav tabs by their click action so the two do not collide.
+        composeTestRule.onNode(hasText("Visionboard") and hasClickAction()).assertIsDisplayed()
+        composeTestRule.onNode(hasText("Journaling") and hasClickAction()).assertIsDisplayed()
+        composeTestRule.onNode(hasText("YouTube") and hasClickAction()).assertIsDisplayed()
     }
 
     @Test

@@ -27,4 +27,8 @@
     <string name="delete_item_confirm">Delete this item? This cannot be undone.</string>
     <string name="delete_confirm">Delete</string>
     <string name="cancel">Cancel</string>
+    <string name="error_save_failed">Could not save changes</string>
+    <string name="error_add_failed">Could not add item</string>
+    <string name="error_delete_failed">Could not delete item</string>
+    <string name="select_item">Select item</string>
 </resources>

@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,11 +31,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.dreamlife.app.R
 import com.dreamlife.app.local.entity.BoardItem
 import com.dreamlife.app.local.entity.BoardItemType
 import kotlin.math.roundToInt
@@ -47,10 +51,11 @@ const val VISIONBOARD_CANVAS_TAG = "visionboard_canvas"
  *
  * The board transform is applied ONCE to the items container via graphicsLayer
  * (scale around the canvas center + translation), so zooming scales item content as
- * well as positions — matching [VisionboardMath]'s model
- * (screen = center + pan + boardPoint * scale). Item offsets are stored in dp and
- * converted to px here. Item gesture detectors sit inside the item layer, so their
- * pan deltas arrive in item-local space and are converted by the ViewModel.
+ * well as positions. That layer IS [VisionboardMath]'s model
+ * (screen = center + pan + boardPoint * scale); [VisionboardCanvasTest] pins that the
+ * layer wiring and the math agree. Item offsets are stored in dp and converted to px
+ * here. Item gesture detectors sit inside the item layer, so their pan deltas arrive
+ * in item-local space and are converted by the ViewModel.
  */
 @Composable
 fun VisionboardCanvas(
@@ -68,6 +73,9 @@ fun VisionboardCanvas(
     // Tracks whether the current board gesture actually moved (past touch slop), so a
     // sub-slop wobble does not fire the deselect tap.
     val boardMoved = remember { booleanArrayOf(false) }
+    // pointerInput(Unit) captures values from the first composition; read the latest
+    // callback through state so a recomposition never leaves a stale lambda behind.
+    val currentOnBoardInteract by rememberUpdatedState(onBoardInteract)
 
     Box(
         modifier
@@ -78,7 +86,7 @@ fun VisionboardCanvas(
             .pointerInput(Unit) {
                 detectTransformGestures { centroid, panDelta, zoom, _ ->
                     boardMoved[0] = true
-                    onBoardInteract()
+                    currentOnBoardInteract()
                     val c = Offset(size.width / 2f, size.height / 2f)
                     viewModel.onBoardGesture(panDelta, zoom, centroid, c)
                 }
@@ -104,6 +112,8 @@ fun VisionboardCanvas(
             Box(
                 Modifier
                     .fillMaxSize()
+                    // Board layer: scale around the canvas center (default
+                    // transformOrigin) + translation, matching VisionboardMath.
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
@@ -119,9 +129,11 @@ fun VisionboardCanvas(
                             center = center,
                             density = density,
                             onSelect = { viewModel.selectItem(item.id) },
+                            onInteract = { currentOnBoardInteract() },
                             onTransform = { panLocal, zoom, rotation ->
                                 viewModel.onItemTransform(item.id, panLocal, zoom, rotation, density)
-                            }
+                            },
+                            onGestureEnd = { viewModel.flushPendingEdits() }
                         )
                     }
                 }
@@ -137,27 +149,56 @@ private fun BoardItemView(
     center: Offset,
     density: Float,
     onSelect: () -> Unit,
-    onTransform: (panLocal: Offset, zoom: Float, rotation: Float) -> Unit
+    onInteract: () -> Unit,
+    onTransform: (panLocal: Offset, zoom: Float, rotation: Float) -> Unit,
+    onGestureEnd: () -> Unit
 ) {
     // Item offsets are dp; the container layer applies the board transform.
     val layoutPos = center + Offset(item.offsetX * density, item.offsetY * density)
-    val description = item.text ?: item.type.name
+    val selectLabel = stringResource(R.string.select_item)
     Box(
         Modifier
+            // Stacking is explicit, not just the DAO's ORDER BY: a future list
+            // reorder must not silently change layering.
+            .zIndex(item.zIndex)
             .offset { IntOffset(layoutPos.x.roundToInt(), layoutPos.y.roundToInt()) }
+            // IMPORTANT modifier order: graphicsLayer BEFORE pointerInput. Pointer
+            // deltas are delivered inverse-transformed by every graphicsLayer between
+            // the detector and the root, so these detectors must sit INSIDE both the
+            // item layer (here) and the board container layer for
+            // VisionboardMath.itemPanLocalToBoard's conversion to hold. Swapping the
+            // order silently breaks dragging while the pure-math tests stay green;
+            // VisionboardCanvasTest fails loudly if that ever happens.
             .graphicsLayer {
                 rotationZ = item.rotation
                 scaleX = item.scale
                 scaleY = item.scale
             }
-            .semantics { contentDescription = "Board item: $description" }
+            .semantics(mergeDescendants = true) {
+                // Merged so TalkBack reads the item text once, not twice; the
+                // onClick action makes the item selectable without touch exploration.
+                onClick(label = selectLabel) { onSelect(); true }
+            }
             .testTag("board_item_${item.id}")
             .pointerInput(item.id) {
                 detectTapGestures(onTap = { onSelect() })
             }
             .pointerInput(item.id) {
                 detectTransformGestures { _, panDelta, zoom, rotation ->
+                    onInteract()
                     onTransform(panDelta, zoom, rotation)
+                }
+            }
+            .pointerInput(item.id) {
+                // Flush pending edits when every pointer is up, so a process kill
+                // right after a drag cannot lose the transform inside the debounce
+                // window. Reads pressed state only; never consumes events.
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    do {
+                        val event = awaitPointerEvent()
+                    } while (event.changes.any { it.pressed })
+                    onGestureEnd()
                 }
             }
     ) {

@@ -190,4 +190,33 @@ class VisionboardViewModelTest {
         assertEquals(Offset.Zero, viewModel.boardPan.value)
         assertEquals(1f, viewModel.boardScale.value, 0.001f)
     }
+
+    @Test
+    fun flushPendingEdits_writesWithoutWaitingForDebounce() = runBlocking {
+        repository.upsertItem(BoardItem(id = "f1", type = BoardItemType.TEXT, text = "F"))
+        // Long debounce: only an explicit flush can persist within the test timeout.
+        val viewModel = VisionboardViewModel(repository, persistDebounceMs = 60_000L)
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.onItemTransform("f1", Offset(10f, 0f), zoom = 1f, rotation = 0f, density = 1f)
+        viewModel.flushPendingEdits()
+
+        awaitUntil { repository.getItemById("f1")?.offsetX == 10f }
+    }
+
+    @Test
+    fun itemTransform_rotationWrapsIntoZeroUntil360() = runBlocking {
+        repository.upsertItem(
+            BoardItem(id = "r1", type = BoardItemType.TEXT, text = "R", rotation = 350f)
+        )
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.onItemTransform("r1", Offset.Zero, zoom = 1f, rotation = 20f, density = 1f)
+        assertEquals(10f, viewModel.items.value.first { it.id == "r1" }.rotation, 0.001f)
+
+        // Counter-clockwise past 0 must wrap to 350, not store -10.
+        viewModel.onItemTransform("r1", Offset.Zero, zoom = 1f, rotation = -20f, density = 1f)
+        assertEquals(350f, viewModel.items.value.first { it.id == "r1" }.rotation, 0.001f)
+    }
 }
