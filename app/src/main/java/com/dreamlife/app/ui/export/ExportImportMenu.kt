@@ -20,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.dreamlife.app.R
@@ -27,18 +28,22 @@ import com.dreamlife.app.R
 /**
  * Top-app-bar overflow menu with the Drive export/import actions. Shows status
  * messages as toasts and handles the Google consent resolution intent when needed.
+ *
+ * When [controller] is null (DriveExportConfig.ENABLED == false, see #20), the items
+ * show "Not implemented" instead of running the flow.
  */
 @Composable
-fun ExportImportMenu(controller: ExportImportController) {
+fun ExportImportMenu(controller: ExportImportController?) {
     val context = LocalContext.current
     val activity = context as Activity
-    val state by controller.state.collectAsState()
+    val fallbackState = remember { MutableStateFlow<ExportImportState>(ExportImportState.Idle) }
+    val state by (controller?.state ?: fallbackState).collectAsState()
     var menuExpanded by remember { mutableStateOf(false) }
 
     val resolutionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
     ) {
-        controller.onResolutionResult(activity)
+        controller?.onResolutionResult(activity)
     }
 
     LaunchedEffect(state) {
@@ -54,9 +59,19 @@ fun ExportImportMenu(controller: ExportImportController) {
                     current.text,
                     if (current.isError) Toast.LENGTH_LONG else Toast.LENGTH_SHORT
                 ).show()
-                controller.dismissMessage()
+                controller?.dismissMessage()
             }
             else -> Unit
+        }
+    }
+
+    fun onAction(action: (ExportImportController) -> Unit) {
+        menuExpanded = false
+        val c = controller
+        if (c == null) {
+            Toast.makeText(context, context.getString(R.string.not_implemented), Toast.LENGTH_SHORT).show()
+        } else {
+            action(c)
         }
     }
 
@@ -76,17 +91,11 @@ fun ExportImportMenu(controller: ExportImportController) {
         ) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.export_to_drive)) },
-                onClick = {
-                    menuExpanded = false
-                    controller.export(activity)
-                }
+                onClick = { onAction { it.export(activity) } }
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.import_from_drive)) },
-                onClick = {
-                    menuExpanded = false
-                    controller.import(activity)
-                }
+                onClick = { onAction { it.import(activity) } }
             )
         }
     }

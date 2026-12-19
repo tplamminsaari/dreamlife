@@ -18,7 +18,7 @@ import com.dreamlife.app.ui.export.ExportImportMenu
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun YoutubeScreen(exportImportController: ExportImportController) {
+fun YoutubeScreen(exportImportController: ExportImportController?) {
     Scaffold(
         topBar = {
             TopAppBar(

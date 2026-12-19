@@ -5,6 +5,7 @@ import androidx.room.Room
 import com.dreamlife.app.data.ExportImportManager
 import com.dreamlife.app.local.AppDatabase
 import com.dreamlife.app.remote.DriveClient
+import com.dreamlife.app.remote.DriveExportConfig
 import com.dreamlife.app.remote.GoogleAuthManager
 import com.dreamlife.app.repository.BoardRepository
 import com.dreamlife.app.repository.ChannelsRepository
@@ -37,12 +38,20 @@ class DreamlifeApplication : Application() {
         ExportImportManager(database, boardRepository, journalRepository, channelsRepository)
     }
 
-    val exportImportController: ExportImportController by lazy {
-        ExportImportController(
-            context = this,
-            authManager = GoogleAuthManager(),
-            driveClient = DriveClient(),
-            exportImportManager = exportImportManager
-        )
+    /**
+     * Null while [DriveExportConfig.ENABLED] is false: the overflow menu then shows
+     * "Not implemented" and no database or auth objects are created. See #20.
+     */
+    val exportImportController: ExportImportController? by lazy {
+        if (DriveExportConfig.ENABLED) {
+            ExportImportController(
+                context = this,
+                authManager = GoogleAuthManager(),
+                driveClient = DriveClient(),
+                exportImportManager = exportImportManager
+            )
+        } else {
+            null
+        }
     }
 }

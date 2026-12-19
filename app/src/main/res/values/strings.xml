@@ -13,4 +13,5 @@
     <string name="export_success">Export to Drive complete</string>
     <string name="import_success">Imported %1$d board items, %2$d journal entries, %3$d channels, %4$d videos</string>
     <string name="import_skipped_videos"> (%1$d videos skipped: channel missing)</string>
+    <string name="not_implemented">Not implemented</string>
 </resources>

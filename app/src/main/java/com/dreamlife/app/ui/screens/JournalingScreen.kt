@@ -18,7 +18,7 @@ import com.dreamlife.app.ui.export.ExportImportMenu
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun JournalingScreen(exportImportController: ExportImportController) {
+fun JournalingScreen(exportImportController: ExportImportController?) {
     Scaffold(
         topBar = {
             TopAppBar(

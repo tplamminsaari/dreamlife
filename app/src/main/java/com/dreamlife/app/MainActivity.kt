@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-fun DreamlifeApp(isLargeScreen: Boolean, exportImportController: ExportImportController) {
+fun DreamlifeApp(isLargeScreen: Boolean, exportImportController: ExportImportController?) {
     val navController = rememberNavController()
 
     Surface(
@@ -74,7 +74,7 @@ fun DreamlifeApp(isLargeScreen: Boolean, exportImportController: ExportImportCon
 @Composable
 private fun SmallScreenLayout(
     navController: NavHostController,
-    exportImportController: ExportImportController
+    exportImportController: ExportImportController?
 ) {
     Scaffold(
         bottomBar = {
@@ -103,7 +103,7 @@ private fun SmallScreenLayout(
 @Composable
 private fun LargeScreenLayout(
     navController: NavHostController,
-    exportImportController: ExportImportController
+    exportImportController: ExportImportController?
 ) {
     Row(modifier = Modifier.fillMaxSize()) {
         NavigationRail {
@@ -151,7 +151,7 @@ private fun NavItems(
 @Composable
 private fun AppNavHost(
     navController: NavHostController,
-    exportImportController: ExportImportController,
+    exportImportController: ExportImportController?,
     modifier: Modifier = Modifier
 ) {
     NavHost(
