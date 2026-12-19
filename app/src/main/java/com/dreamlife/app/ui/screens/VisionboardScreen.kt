@@ -1,5 +1,6 @@
 package com.dreamlife.app.ui.screens
 
+import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
@@ -9,12 +10,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -26,46 +31,54 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.dreamlife.app.DreamlifeApplication
 import com.dreamlife.app.R
+import com.dreamlife.app.repository.BoardRepository
 import com.dreamlife.app.ui.export.ExportImportController
 import com.dreamlife.app.ui.export.ExportImportMenu
 import com.dreamlife.app.ui.visionboard.VisionboardCanvas
 import com.dreamlife.app.ui.visionboard.VisionboardViewModel
 import com.dreamlife.app.ui.visionboard.VisionboardViewModelFactory
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun VisionboardScreen(exportImportController: ExportImportController?) {
+fun VisionboardScreen(
+    boardRepository: BoardRepository,
+    exportImportController: ExportImportController?
+) {
     val context = LocalContext.current
-    val app = context.applicationContext as DreamlifeApplication
-    val viewModel: VisionboardViewModel = viewModel(
-        factory = VisionboardViewModelFactory(app.boardRepository)
-    )
+    val factory = remember(boardRepository) { VisionboardViewModelFactory(boardRepository) }
+    val viewModel: VisionboardViewModel = viewModel(factory = factory)
     val selectedId by viewModel.selectedId.collectAsState()
+    val error by viewModel.error.collectAsState()
+    var pendingDelete by remember { mutableStateOf(false) }
 
     // Top app bar overlays the full-bleed canvas and auto-hides while panning,
     // returning shortly after the last board gesture.
     var appBarVisible by remember { mutableStateOf(true) }
     val scope = rememberCoroutineScope()
-    var hideJob by remember { mutableStateOf<Job?>(null) }
+    val appBarAutoHide = remember(scope) {
+        AppBarAutoHide(
+            scope = scope,
+            onHide = { appBarVisible = false },
+            onShow = { appBarVisible = true }
+        )
+    }
 
-    fun onBoardInteract() {
-        appBarVisible = false
-        hideJob?.cancel()
-        hideJob = scope.launch {
-            delay(2_000)
-            appBarVisible = true
+    LaunchedEffect(error) {
+        if (error != null) {
+            Toast.makeText(context, error, Toast.LENGTH_LONG).show()
+            viewModel.dismissError()
         }
     }
 
     Box(Modifier.fillMaxSize()) {
         VisionboardCanvas(
             viewModel = viewModel,
-            onBoardInteract = ::onBoardInteract,
+            onBoardInteract = { appBarAutoHide.onInteract() },
             modifier = Modifier.fillMaxSize()
         )
         AnimatedVisibility(
@@ -80,11 +93,19 @@ fun VisionboardScreen(exportImportController: ExportImportController?) {
                 title = { Text(stringResource(R.string.nav_visionboard)) },
                 actions = {
                     // Placeholder creation UX until content sources land in #12.
-                    IconButton(onClick = { viewModel.addTextItem() }) {
+                    IconButton(onClick = {
+                        viewModel.addTextItem(
+                            defaultText = context.getString(R.string.new_item_text),
+                            density = context.resources.displayMetrics.density
+                        )
+                    }) {
                         Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_item))
                     }
+                    IconButton(onClick = { viewModel.recenterBoard() }) {
+                        Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.recenter_board))
+                    }
                     if (selectedId != null) {
-                        IconButton(onClick = { viewModel.deleteSelected() }) {
+                        IconButton(onClick = { pendingDelete = true }) {
                             Icon(
                                 Icons.Filled.Delete,
                                 contentDescription = stringResource(R.string.delete_item)
@@ -94,6 +115,53 @@ fun VisionboardScreen(exportImportController: ExportImportController?) {
                     ExportImportMenu(exportImportController)
                 }
             )
+        }
+    }
+
+    if (pendingDelete) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = false },
+            title = { Text(stringResource(R.string.delete_item)) },
+            text = { Text(stringResource(R.string.delete_item_confirm)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = false
+                    viewModel.deleteSelected()
+                }) {
+                    Text(stringResource(R.string.delete_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+}
+
+/**
+ * Debounces top-app-bar visibility: hides on interaction and shows again after
+ * [HIDE_DELAY_MS] without further interaction. Plain class so the Job is never held
+ * in Compose state.
+ */
+private class AppBarAutoHide(
+    private val scope: CoroutineScope,
+    private val onHide: () -> Unit,
+    private val onShow: () -> Unit
+) {
+    companion object {
+        private const val HIDE_DELAY_MS = 2_000L
+    }
+
+    private var job: Job? = null
+
+    fun onInteract() {
+        onHide()
+        job?.cancel()
+        job = scope.launch {
+            delay(HIDE_DELAY_MS)
+            onShow()
         }
     }
 }

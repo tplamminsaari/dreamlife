@@ -2,8 +2,10 @@ package com.dreamlife.app
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import com.dreamlife.app.ui.visionboard.VISIONBOARD_CANVAS_TAG
 import org.junit.Rule
 import org.junit.Test
 
@@ -14,7 +16,7 @@ class MainActivityTest {
 
     @Test
     fun visionboardIsDefaultDestination() {
-        composeTestRule.onNodeWithText("Visionboard canvas").assertIsDisplayed()
+        composeTestRule.onNodeWithTag(VISIONBOARD_CANVAS_TAG).assertIsDisplayed()
     }
 
     @Test

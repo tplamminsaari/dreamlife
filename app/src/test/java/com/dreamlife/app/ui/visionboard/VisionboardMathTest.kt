@@ -82,9 +82,24 @@ class VisionboardMathTest {
     }
 
     @Test
-    fun itemPanToBoard_dividesByBoardScale() {
-        val result = VisionboardMath.itemPanToBoard(Offset(100f, 50f), 2f)
-        assertOffsetEquals(Offset(50f, 25f), result)
+    fun itemPanLocalToBoard_scalesByItemScale() {
+        // A 2x-scaled item: finger moves 50 local px -> 100 board px.
+        val result = VisionboardMath.itemPanLocalToBoard(Offset(50f, 25f), itemScale = 2f, itemRotationDegrees = 0f)
+        assertOffsetEquals(Offset(100f, 50f), result)
+    }
+
+    @Test
+    fun itemPanLocalToBoard_rotatesByItemRotation() {
+        // Item rotated 90 degrees: local +x maps to board +y (clockwise, y-down).
+        val result = VisionboardMath.itemPanLocalToBoard(Offset(10f, 0f), itemScale = 1f, itemRotationDegrees = 90f)
+        assertOffsetEquals(Offset(0f, 10f), result)
+    }
+
+    @Test
+    fun itemPanLocalToBoard_combinesScaleAndRotation() {
+        // Scale 2, rotation 180: local (10, 0) -> scaled (20, 0) -> rotated (-20, 0).
+        val result = VisionboardMath.itemPanLocalToBoard(Offset(10f, 0f), itemScale = 2f, itemRotationDegrees = 180f)
+        assertOffsetEquals(Offset(-20f, 0f), result)
     }
 
     @Test

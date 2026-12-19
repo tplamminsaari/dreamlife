@@ -1,6 +1,9 @@
 package com.dreamlife.app.ui.visionboard
 
 import androidx.compose.ui.geometry.Offset
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /**
  * Pure transform math for the visionboard canvas. No Android or Compose runtime
@@ -47,8 +50,26 @@ object VisionboardMath {
         return newPan to newScale
     }
 
-    /** Converts a screen-px drag delta into board units for item movement. */
-    fun itemPanToBoard(panScreen: Offset, boardScale: Float): Offset = panScreen / boardScale
+    /**
+     * Converts an item-gesture pan delta into board units.
+     *
+     * Item gesture detectors sit inside the item's graphicsLayer, so Compose delivers
+     * their coordinates in the item's inverse-transformed local space: a finger drag of
+     * [panLocal] corresponds to a board-space delta of panLocal * itemScale rotated by
+     * itemRotation. The board-level pan/zoom is applied by the container layer, which
+     * Compose also inverse-transforms for pointer input, so no board-scale division is
+     * needed here.
+     */
+    fun itemPanLocalToBoard(panLocal: Offset, itemScale: Float, itemRotationDegrees: Float): Offset {
+        val scaled = panLocal * itemScale
+        val radians = itemRotationDegrees * PI / 180.0
+        val cos = cos(radians).toFloat()
+        val sin = sin(radians).toFloat()
+        return Offset(
+            scaled.x * cos - scaled.y * sin,
+            scaled.x * sin + scaled.y * cos
+        )
+    }
 
     /** Clamps an item's scale to [MIN_ITEM_SCALE]..[MAX_ITEM_SCALE]. */
     fun clampItemScale(scale: Float): Float = scale.coerceIn(MIN_ITEM_SCALE, MAX_ITEM_SCALE)

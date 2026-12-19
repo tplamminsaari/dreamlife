@@ -1,5 +1,6 @@
 package com.dreamlife.app.ui.visionboard
 
+import android.util.Log
 import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,14 +18,23 @@ import kotlinx.coroutines.launch
  * State for the visionboard canvas: board pan/zoom, item list, and selection.
  *
  * Item edits are applied to an in-memory overlay immediately (smooth gestures) and
- * persisted to Room after [PERSIST_DEBOUNCE_MS] of inactivity, so a drag does not
- * write to the database on every frame. Room emissions merge with the overlay, so
- * the UI never jumps back to stale values mid-edit.
+ * persisted to Room after [persistDebounceMs] of inactivity. A single flush job writes
+ * ALL pending edits via upsert, so editing item B can never cancel item A's pending
+ * write. Room emissions merge with the overlay, so the UI never jumps back to stale
+ * values mid-edit.
+ *
+ * Item offsets are stored in dp (not raw px) so boards render consistently across
+ * densities and screen sizes; [density] parameters convert at the edges.
+ *
+ * All public functions are main-thread confined (plain fields, no synchronization).
  */
-class VisionboardViewModel(private val repository: BoardRepository) : ViewModel() {
+class VisionboardViewModel(
+    private val repository: BoardRepository,
+    private val persistDebounceMs: Long = 400L
+) : ViewModel() {
 
     companion object {
-        private const val PERSIST_DEBOUNCE_MS = 400L
+        private const val TAG = "VisionboardVM"
     }
 
     private val _items = MutableStateFlow<List<BoardItem>>(emptyList())
@@ -38,6 +48,9 @@ class VisionboardViewModel(private val repository: BoardRepository) : ViewModel(
 
     private val _boardScale = MutableStateFlow(1f)
     val boardScale: StateFlow<Float> = _boardScale.asStateFlow()
+
+    private val _error = MutableStateFlow<String?>(null)
+    val error: StateFlow<String?> = _error.asStateFlow()
 
     /** In-progress edits not yet persisted; merged over Room emissions. */
     private val editing = mutableMapOf<String, BoardItem>()
@@ -60,56 +73,86 @@ class VisionboardViewModel(private val repository: BoardRepository) : ViewModel(
         _boardScale.value = newScale
     }
 
+    /** Resets the board transform so all content is visible again. */
+    fun recenterBoard() {
+        _boardPan.value = Offset.Zero
+        _boardScale.value = 1f
+    }
+
     fun selectItem(id: String?) {
         _selectedId.value = id
     }
 
+    fun dismissError() {
+        _error.value = null
+    }
+
     /**
-     * Applies a per-item gesture: [panScreen] in screen px, [zoom] as a factor and
-     * [rotation] in degrees. Persisted debounced via [schedulePersist].
+     * Applies a per-item gesture. [panLocal] arrives in the item layer's local space
+     * (see [VisionboardMath.itemPanLocalToBoard]); [density] converts the resulting
+     * px delta to the dp units offsets are stored in. Persisted via a debounced flush.
      */
-    fun onItemTransform(id: String, panScreen: Offset, zoom: Float, rotation: Float) {
+    fun onItemTransform(
+        id: String,
+        panLocal: Offset,
+        zoom: Float,
+        rotation: Float,
+        density: Float
+    ) {
         val current = editing[id] ?: _items.value.firstOrNull { it.id == id } ?: return
-        val panBoard = VisionboardMath.itemPanToBoard(panScreen, _boardScale.value)
+        val deltaPx = VisionboardMath.itemPanLocalToBoard(panLocal, current.scale, current.rotation)
         val updated = current.copy(
-            offsetX = current.offsetX + panBoard.x,
-            offsetY = current.offsetY + panBoard.y,
+            offsetX = current.offsetX + deltaPx.x / density,
+            offsetY = current.offsetY + deltaPx.y / density,
             scale = VisionboardMath.clampItemScale(current.scale * zoom),
-            rotation = current.rotation + rotation
+            rotation = (current.rotation + rotation) % 360f
         )
         editing[id] = updated
         _items.value = _items.value.map { if (it.id == id) updated else it }
-        schedulePersist(id)
+        schedulePersist()
     }
 
-    private fun schedulePersist(id: String) {
+    /** Flushes ALL pending edits after the debounce; any new edit reschedules the flush. */
+    private fun schedulePersist() {
         persistJob?.cancel()
         persistJob = viewModelScope.launch {
-            delay(PERSIST_DEBOUNCE_MS)
-            val toSave = editing[id] ?: return@launch
-            repository.updateItem(toSave)
-            editing.remove(id)
+            delay(persistDebounceMs)
+            val toSave = editing.values.toList()
+            if (toSave.isEmpty()) return@launch
+            runCatching {
+                repository.upsertItems(toSave)
+                editing.clear()
+            }.onFailure { e ->
+                Log.e(TAG, "Failed to persist item edits", e)
+                _error.value = "Could not save changes"
+            }
         }
     }
 
     /**
      * Adds a text item at the current board center, on top of the stack, and selects it.
+     * [defaultText] comes from resources; [density] converts the center px to dp.
      * Placeholder creation UX until content sources land in #12.
      */
-    fun addTextItem() {
+    fun addTextItem(defaultText: String, density: Float) {
         viewModelScope.launch {
             val scale = _boardScale.value
-            val centerBoard = Offset(-_boardPan.value.x / scale, -_boardPan.value.y / scale)
+            val centerPx = Offset(-_boardPan.value.x / scale, -_boardPan.value.y / scale)
             val topZ = _items.value.maxOfOrNull { it.zIndex } ?: 0f
             val item = BoardItem(
                 type = BoardItemType.TEXT,
-                text = "New idea",
-                offsetX = centerBoard.x,
-                offsetY = centerBoard.y,
+                text = defaultText,
+                offsetX = centerPx.x / density,
+                offsetY = centerPx.y / density,
                 zIndex = topZ + 1f
             )
-            repository.upsertItem(item)
-            _selectedId.value = item.id
+            runCatching {
+                repository.upsertItem(item)
+                _selectedId.value = item.id
+            }.onFailure { e ->
+                Log.e(TAG, "Failed to add item", e)
+                _error.value = "Could not add item"
+            }
         }
     }
 
@@ -117,9 +160,14 @@ class VisionboardViewModel(private val repository: BoardRepository) : ViewModel(
         val id = _selectedId.value ?: return
         _selectedId.value = null
         editing.remove(id)
-        persistJob?.cancel()
+        schedulePersist() // flush any OTHER pending edits; never cancel them silently
         viewModelScope.launch {
-            repository.deleteItemById(id)
+            runCatching {
+                repository.deleteItemById(id)
+            }.onFailure { e ->
+                Log.e(TAG, "Failed to delete item", e)
+                _error.value = "Could not delete item"
+            }
         }
     }
 }

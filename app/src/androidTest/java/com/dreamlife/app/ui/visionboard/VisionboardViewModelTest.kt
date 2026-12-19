@@ -11,6 +11,7 @@ import com.dreamlife.app.local.entity.BoardItemType
 import com.dreamlife.app.repository.BoardRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -24,6 +25,7 @@ class VisionboardViewModelTest {
 
     private companion object {
         const val DB_NAME = "visionboard-viewmodel-test.db"
+        const val DEBOUNCE_MS = 80L
     }
 
     private lateinit var context: Context
@@ -44,47 +46,90 @@ class VisionboardViewModelTest {
         context.deleteDatabase(DB_NAME)
     }
 
+    private fun viewModel() = VisionboardViewModel(repository, persistDebounceMs = DEBOUNCE_MS)
+
+    /** Polls until [predicate] holds instead of fixed sleeps (no flakes on loaded emulators). */
+    private suspend fun awaitUntil(predicate: suspend () -> Boolean) = withTimeout(5_000) {
+        while (!predicate()) delay(20)
+    }
+
     @Test
     fun itemTransform_persistsAfterDebounce() = runBlocking {
         repository.upsertItem(BoardItem(id = "b3", type = BoardItemType.TEXT, text = "VM"))
-        val viewModel = VisionboardViewModel(repository)
-        delay(150) // let the init collection start
+        // Longer debounce so the "not yet persisted" assertion cannot flake.
+        val viewModel = VisionboardViewModel(repository, persistDebounceMs = 500L)
+        awaitUntil { viewModel.items.value.isNotEmpty() }
 
-        viewModel.onItemTransform("b3", Offset(100f, 50f), zoom = 2f, rotation = 30f)
+        viewModel.onItemTransform("b3", Offset(100f, 50f), zoom = 2f, rotation = 30f, density = 1f)
 
         // Debounce has not elapsed: Room still has the original values...
         assertEquals(0f, repository.getItemById("b3")?.offsetX ?: -1f, 0.001f)
         // ...but the in-memory state already reflects the gesture.
         assertEquals(100f, viewModel.items.value.first { it.id == "b3" }.offsetX, 0.001f)
 
-        delay(700) // past the 400 ms debounce
+        awaitUntil { repository.getItemById("b3")?.offsetX == 100f }
         val saved = repository.getItemById("b3")!!
-        assertEquals(100f, saved.offsetX, 0.001f)
         assertEquals(50f, saved.offsetY, 0.001f)
         assertEquals(2f, saved.scale, 0.001f)
         assertEquals(30f, saved.rotation, 0.001f)
     }
 
     @Test
-    fun itemTransform_scalesPanByBoardScale() = runBlocking {
-        repository.upsertItem(BoardItem(id = "b4", type = BoardItemType.TEXT, text = "Zoomed"))
-        val viewModel = VisionboardViewModel(repository)
-        delay(150)
-        // Zoom the board to 2x, then drag the item 100 screen px: it must move 50 board units.
-        viewModel.onBoardGesture(pan = Offset.Zero, zoom = 2f, focalScreen = Offset.Zero, center = Offset.Zero)
-        viewModel.onItemTransform("b4", Offset(100f, 0f), zoom = 1f, rotation = 0f)
-        delay(700)
+    fun itemTransform_convertsLocalPanByItemScaleAndRotation() = runBlocking {
+        // Item at 2x scale, rotated 90 degrees: local (10, 0) -> board (0, 20).
+        repository.upsertItem(
+            BoardItem(id = "b4", type = BoardItemType.TEXT, text = "T", scale = 2f, rotation = 90f)
+        )
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
 
-        assertEquals(50f, repository.getItemById("b4")?.offsetX ?: -1f, 0.001f)
+        viewModel.onItemTransform("b4", Offset(10f, 0f), zoom = 1f, rotation = 0f, density = 1f)
+        awaitUntil { repository.getItemById("b4")?.offsetY == 20f }
+
+        val saved = repository.getItemById("b4")!!
+        assertEquals(0f, saved.offsetX, 0.001f)
+        assertEquals(20f, saved.offsetY, 0.001f)
+    }
+
+    @Test
+    fun itemTransform_storesDpNotPx() = runBlocking {
+        repository.upsertItem(BoardItem(id = "b6", type = BoardItemType.TEXT, text = "Dense"))
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        // At density 2, a 100 px local drag (scale 1, no rotation) stores 50 dp.
+        viewModel.onItemTransform("b6", Offset(100f, 0f), zoom = 1f, rotation = 0f, density = 2f)
+        awaitUntil { repository.getItemById("b6")?.offsetX == 50f }
+    }
+
+    @Test
+    fun multiItemEdits_bothPersisted() = runBlocking {
+        // Regression: a single shared persist job used to let editing item B cancel
+        // item A's pending write, silently losing A's transform on restart.
+        repository.upsertItems(
+            listOf(
+                BoardItem(id = "a", type = BoardItemType.TEXT, text = "A"),
+                BoardItem(id = "b", type = BoardItemType.TEXT, text = "B")
+            )
+        )
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.size == 2 }
+
+        viewModel.onItemTransform("a", Offset(10f, 0f), zoom = 1f, rotation = 0f, density = 1f)
+        delay(20) // within the debounce window: B's edit must not cancel A's flush
+        viewModel.onItemTransform("b", Offset(0f, 20f), zoom = 1f, rotation = 0f, density = 1f)
+
+        awaitUntil {
+            repository.getItemById("a")?.offsetX == 10f && repository.getItemById("b")?.offsetY == 20f
+        }
     }
 
     @Test
     fun addTextItem_createsAtBoardCenterOnTopAndSelects() = runBlocking {
-        val viewModel = VisionboardViewModel(repository)
-        delay(150)
+        val viewModel = viewModel()
 
-        viewModel.addTextItem()
-        delay(300)
+        viewModel.addTextItem(defaultText = "New idea", density = 1f)
+        awaitUntil { repository.getAllItemsSnapshot().isNotEmpty() }
 
         val items = repository.getAllItemsSnapshot()
         assertEquals(1, items.size)
@@ -100,20 +145,38 @@ class VisionboardViewModelTest {
     @Test
     fun deleteSelected_removesItemAndClearsSelection() = runBlocking {
         repository.upsertItem(BoardItem(id = "b5", type = BoardItemType.TEXT, text = "Delete me"))
-        val viewModel = VisionboardViewModel(repository)
-        delay(150)
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
 
         viewModel.selectItem("b5")
         viewModel.deleteSelected()
-        delay(300)
+        awaitUntil { repository.getItemById("b5") == null }
 
-        assertNull(repository.getItemById("b5"))
         assertNull(viewModel.selectedId.value)
     }
 
     @Test
-    fun boardGesture_updatesPanAndScale() = runBlocking {
-        val viewModel = VisionboardViewModel(repository)
+    fun deleteSelected_flushesOtherPendingEdits() = runBlocking {
+        repository.upsertItems(
+            listOf(
+                BoardItem(id = "x", type = BoardItemType.TEXT, text = "X"),
+                BoardItem(id = "y", type = BoardItemType.TEXT, text = "Y")
+            )
+        )
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.size == 2 }
+
+        viewModel.onItemTransform("x", Offset(33f, 0f), zoom = 1f, rotation = 0f, density = 1f)
+        viewModel.selectItem("y")
+        viewModel.deleteSelected() // must not silently drop x's pending write
+
+        awaitUntil { repository.getItemById("x")?.offsetX == 33f }
+        awaitUntil { repository.getItemById("y") == null }
+    }
+
+    @Test
+    fun boardGesture_updatesPanScaleAndRecenter() = runBlocking {
+        val viewModel = viewModel()
         val center = Offset(500f, 500f)
 
         viewModel.onBoardGesture(pan = Offset(30f, 40f), zoom = 1f, focalScreen = center, center = center)
@@ -122,5 +185,9 @@ class VisionboardViewModelTest {
 
         viewModel.onBoardGesture(pan = Offset.Zero, zoom = 2f, focalScreen = center, center = center)
         assertEquals(2f, viewModel.boardScale.value, 0.001f)
+
+        viewModel.recenterBoard()
+        assertEquals(Offset.Zero, viewModel.boardPan.value)
+        assertEquals(1f, viewModel.boardScale.value, 0.001f)
     }
 }
