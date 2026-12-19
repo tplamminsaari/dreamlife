@@ -167,8 +167,7 @@ class VisionboardViewModel(
 
     /**
      * Adds an item at the current board center, on top of the stack, and selects it.
-     * [density] converts the center px to dp. Placeholder creation UX until content
-     * sources land in #12.
+     * [density] converts the center px to dp.
      */
     fun addTextItem(defaultText: String, density: Float) =
         addItem(BoardItemType.TEXT, text = defaultText, sourceUri = null, density = density)
@@ -215,6 +214,7 @@ class VisionboardViewModel(
     /** Updates a TEXT item's content; persisted via the debounced flush like transforms. */
     fun updateItemText(id: String, text: String) {
         val current = editing[id] ?: _items.value.firstOrNull { it.id == id } ?: return
+        if (current.type != BoardItemType.TEXT) return
         val updated = current.copy(text = text)
         editing[id] = updated
         _items.value = _items.value.map { if (it.id == id) updated else it }

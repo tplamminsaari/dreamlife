@@ -14,11 +14,16 @@ import com.dreamlife.app.ui.export.ExportImportController
 
 class DreamlifeApplication : Application() {
 
+    companion object {
+        /** Shared with tests that open a second instance on the same file. */
+        const val DATABASE_NAME = "dreamlife.db"
+    }
+
     val database: AppDatabase by lazy {
         Room.databaseBuilder(
             applicationContext,
             AppDatabase::class.java,
-            "dreamlife.db"
+            DATABASE_NAME
         ).build()
     }
 

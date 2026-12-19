@@ -4,6 +4,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -13,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -57,7 +60,7 @@ class MainActivityTest {
         composeTestRule.onNodeWithText("Latest videos").assertIsDisplayed()
     }
 
-@Test
+    @Test
     fun addSelectDeleteItem_flow() {
         // Add via the app bar add menu; the new item is auto-selected.
         composeTestRule.onNodeWithContentDescription("Add item").performClick()
@@ -102,7 +105,7 @@ class MainActivityTest {
         // One-shot queries always see the current file state, so no invalidation
         // tracking is needed across the two instances.
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val db = Room.databaseBuilder(context, AppDatabase::class.java, "dreamlife.db").build()
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, DreamlifeApplication.DATABASE_NAME).build()
         val dao = db.boardItemDao()
         try {
             val idsBefore = runBlocking(Dispatchers.IO) { dao.getAllSnapshot() }.map { it.id }.toSet()
@@ -132,6 +135,47 @@ class MainActivityTest {
                 composeTestRule.onAllNodesWithText("New idea").fetchSemanticsNodes().isEmpty()
             }
             assertNull(runBlocking(Dispatchers.IO) { dao.getById(createdId) })
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun editTextItem_dialogUpdatesCanvasAndDb() {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = Room.databaseBuilder(context, AppDatabase::class.java, DreamlifeApplication.DATABASE_NAME).build()
+        val dao = db.boardItemDao()
+        try {
+            val idsBefore = runBlocking(Dispatchers.IO) { dao.getAllSnapshot() }.map { it.id }.toSet()
+
+            // Pin a text item (auto-selected, so the Edit action is visible).
+            composeTestRule.onNodeWithContentDescription("Add item").performClick()
+            composeTestRule.onNode(hasText("Text", substring = false)).performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("New idea").fetchSemanticsNodes().isNotEmpty()
+            }
+            val created = runBlocking(Dispatchers.IO) { dao.getAllSnapshot() }.first { it.id !in idsBefore }
+
+            // Edit via the app bar action + dialog.
+            composeTestRule.onNodeWithContentDescription("Edit item").performClick()
+            composeTestRule.onNode(hasSetTextAction()).performTextClearance()
+            composeTestRule.onNode(hasSetTextAction()).performTextInput("Dream big")
+            composeTestRule.onNode(hasText("Save", substring = false)).performClick()
+
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Dream big").fetchSemanticsNodes().isNotEmpty()
+            }
+            // Persisted via the debounced flush (app VM uses the default debounce).
+            composeTestRule.waitUntil(5_000) {
+                runBlocking(Dispatchers.IO) { dao.getById(created.id)?.text == "Dream big" }
+            }
+
+            // Clean up through the UI.
+            composeTestRule.onNodeWithContentDescription("Delete item").performClick()
+            composeTestRule.onNode(hasText("Delete", substring = false)).performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Dream big").fetchSemanticsNodes().isEmpty()
+            }
         } finally {
             db.close()
         }

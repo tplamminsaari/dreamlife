@@ -44,8 +44,8 @@ class ImageStoreTest {
         try {
             store.copyToPrivateStorage(Uri.parse("content://nonexistent.invalid/authority/missing"))
             fail("Expected an exception for an unreadable URI")
-        } catch (expected: Exception) {
-            // FileNotFoundException from the resolver, or our own IllegalArgumentException.
+        } catch (expected: java.io.FileNotFoundException) {
+            // The resolver cannot open a nonexistent content URI.
         }
     }
 }

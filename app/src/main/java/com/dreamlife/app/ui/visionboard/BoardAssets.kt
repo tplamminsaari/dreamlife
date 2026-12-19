@@ -3,6 +3,7 @@ package com.dreamlife.app.ui.visionboard
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import com.dreamlife.app.R
+import com.dreamlife.app.local.entity.BoardItem
 import com.dreamlife.app.local.entity.BoardItemType
 
 /**

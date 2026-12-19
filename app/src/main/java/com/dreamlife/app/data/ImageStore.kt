@@ -2,6 +2,7 @@ package com.dreamlife.app.data
 
 import android.content.Context
 import android.net.Uri
+import com.dreamlife.app.local.entity.BoardItem
 import java.io.File
 import java.util.UUID
 
@@ -28,6 +29,8 @@ class ImageStore(context: Context) {
     /**
      * Copies the content at [uri] into app-private storage and returns the copy.
      * Blocking file I/O — call from an IO dispatcher. Throws on read/write failure.
+     * The write is atomic: content goes to a temp file that is renamed into place, so
+     * a failure or cancellation mid-copy never leaves a partial image behind.
      */
     fun copyToPrivateStorage(uri: Uri): File {
         if (!directory.exists() && !directory.mkdirs()) {
@@ -35,10 +38,19 @@ class ImageStore(context: Context) {
         }
         val extension = extensionFor(uri)
         val target = File(directory, "${UUID.randomUUID()}.$extension")
-        resolver.openInputStream(uri)?.use { input ->
-            target.outputStream().use { output -> input.copyTo(output) }
-        } ?: throw IllegalArgumentException("Cannot open $uri")
-        return target
+        val temp = File(directory, "${target.name}.part")
+        try {
+            resolver.openInputStream(uri)?.use { input ->
+                temp.outputStream().use { output -> input.copyTo(output) }
+            } ?: throw IllegalArgumentException("Cannot open $uri")
+            if (!temp.renameTo(target)) {
+                throw IllegalStateException("Cannot move $temp into place")
+            }
+            return target
+        } catch (e: Exception) {
+            temp.delete()
+            throw e
+        }
     }
 
     private fun extensionFor(uri: Uri): String = when (resolver.getType(uri)) {

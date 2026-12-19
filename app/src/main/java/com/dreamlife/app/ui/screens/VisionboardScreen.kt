@@ -1,5 +1,6 @@
 package com.dreamlife.app.ui.screens
 
+import android.content.ActivityNotFoundException
 import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -10,7 +11,8 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -36,10 +38,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,6 +70,7 @@ import com.dreamlife.app.ui.visionboard.VisionboardCanvas
 import com.dreamlife.app.ui.visionboard.VisionboardError
 import com.dreamlife.app.ui.visionboard.VisionboardViewModel
 import com.dreamlife.app.ui.visionboard.VisionboardViewModelFactory
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -76,7 +81,7 @@ import kotlinx.coroutines.withContext
 /** Package of the Gemini app; null launch intent means it is not installed. */
 private const val GEMINI_PACKAGE = "com.google.android.apps.bard"
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun VisionboardScreen(
     boardRepository: BoardRepository,
@@ -87,14 +92,21 @@ fun VisionboardScreen(
     val imageStore = remember(context) { ImageStore(context) }
     val factory = remember(boardRepository) { VisionboardViewModelFactory(boardRepository) }
     val viewModel: VisionboardViewModel = viewModel(factory = factory)
-    val items by viewModel.items.collectAsState()
+    val itemsState = viewModel.items.collectAsState()
     val selectedId by viewModel.selectedId.collectAsState()
-    val selectedItem = items.firstOrNull { it.id == selectedId }
+    // Derived so per-frame item-drag updates (offset changes) do not recompose the
+    // whole screen body: the Triple only changes when id/type/text actually change.
+    val selectedItem by remember {
+        derivedStateOf {
+            itemsState.value.firstOrNull { it.id == selectedId }
+                ?.let { Triple(it.id, it.type, it.text) }
+        }
+    }
     val error by viewModel.error.collectAsState()
-    var pendingDelete by remember { mutableStateOf(false) }
-    var addMenuOpen by remember { mutableStateOf(false) }
-    var editDialogOpen by remember { mutableStateOf(false) }
-    var editText by remember { mutableStateOf("") }
+    var pendingDelete by rememberSaveable { mutableStateOf(false) }
+    var addMenuOpen by rememberSaveable { mutableStateOf(false) }
+    var editDialogOpen by rememberSaveable { mutableStateOf(false) }
+    var editText by rememberSaveable { mutableStateOf("") }
 
     // Top app bar overlays the full-bleed canvas and auto-hides while panning,
     // returning shortly after the last board gesture.
@@ -139,6 +151,8 @@ fun VisionboardScreen(
         scope.launch {
             val path = try {
                 withContext(Dispatchers.IO) { imageStore.copyToPrivateStorage(uri).absolutePath }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 Toast.makeText(context, context.getString(R.string.image_load_failed), Toast.LENGTH_LONG).show()
                 null
@@ -209,9 +223,18 @@ fun VisionboardScreen(
                                 onClick = {
                                     addMenuOpen = false
                                     val intent = context.packageManager.getLaunchIntentForPackage(GEMINI_PACKAGE)
-                                    if (intent != null) {
-                                        context.startActivity(intent)
-                                    } else {
+                                    try {
+                                        if (intent != null) {
+                                            context.startActivity(intent)
+                                        } else {
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(R.string.gemini_not_installed),
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        }
+                                    } catch (e: ActivityNotFoundException) {
+                                        // Uninstalled between lookup and launch.
                                         Toast.makeText(
                                             context,
                                             context.getString(R.string.gemini_not_installed),
@@ -226,7 +249,7 @@ fun VisionboardScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                             )
-                            Row(Modifier.padding(horizontal = 8.dp)) {
+                            FlowRow(Modifier.padding(horizontal = 8.dp)) {
                                 BoardAssets.shapes.forEach { asset ->
                                     AssetGridCell(asset) {
                                         addMenuOpen = false
@@ -239,7 +262,7 @@ fun VisionboardScreen(
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
                             )
-                            Row(Modifier.padding(horizontal = 8.dp)) {
+                            FlowRow(Modifier.padding(horizontal = 8.dp)) {
                                 BoardAssets.stamps.forEach { asset ->
                                     AssetGridCell(asset) {
                                         addMenuOpen = false
@@ -249,9 +272,9 @@ fun VisionboardScreen(
                             }
                         }
                     }
-                    if (selectedItem?.type == BoardItemType.TEXT) {
+                    if (selectedItem?.second == BoardItemType.TEXT) {
                         IconButton(onClick = {
-                            editText = selectedItem.text.orEmpty()
+                            editText = selectedItem?.third.orEmpty()
                             editDialogOpen = true
                         }) {
                             Icon(Icons.Filled.Edit, contentDescription = stringResource(R.string.edit_item))
@@ -296,6 +319,7 @@ fun VisionboardScreen(
     }
 
     if (editDialogOpen && selectedItem != null) {
+        val itemId = selectedItem!!.first
         AlertDialog(
             onDismissRequest = { editDialogOpen = false },
             title = { Text(stringResource(R.string.edit_item_title)) },
@@ -307,10 +331,14 @@ fun VisionboardScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
-                    editDialogOpen = false
-                    viewModel.updateItemText(selectedItem.id, editText)
-                }) {
+                TextButton(
+                    onClick = {
+                        editDialogOpen = false
+                        viewModel.updateItemText(itemId, editText.trim())
+                    },
+                    // Blank text would render a near-invisible, undiscoverable item.
+                    enabled = editText.isNotBlank()
+                ) {
                     Text(stringResource(R.string.save))
                 }
             },
