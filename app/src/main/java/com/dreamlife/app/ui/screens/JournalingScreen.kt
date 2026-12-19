@@ -65,6 +65,7 @@ import com.dreamlife.app.ui.journaling.JournalError
 import com.dreamlife.app.ui.journaling.JournalMode
 import com.dreamlife.app.ui.journaling.JournalingViewModel
 import com.dreamlife.app.ui.journaling.JournalingViewModelFactory
+import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -90,6 +91,7 @@ fun JournalingScreen(
     val entries by viewModel.entries.collectAsState()
     val mode by viewModel.mode.collectAsState()
     val error by viewModel.error.collectAsState()
+    val loadFailed by viewModel.loadFailed.collectAsState()
 
     // Pages are derived from entries: days/weeks without entries are not pages, so
     // swiping skips them naturally (CONCEPT: "goes to the previous/next week when
@@ -99,6 +101,10 @@ fun JournalingScreen(
 
     val dayPagerState = rememberPagerState(pageCount = { dayPages.size })
     val weekPagerState = rememberPagerState(pageCount = { weekPages.size })
+    // Scrolls are launched in this scope, NOT awaited inside the LaunchedEffects
+    // below: the pending targets are keys of those effects, so clearing a target
+    // re-runs the effect and would cancel an animation awaited inside it.
+    val scope = rememberCoroutineScope()
 
     var pendingDayTarget by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     var pendingWeekTarget by rememberSaveable { mutableStateOf<LocalDate?>(null) }
@@ -133,14 +139,21 @@ fun JournalingScreen(
     }
 
     // The write runs in the ViewModel's scope (survives navigation); this collects
-    // the result to close the editor and jump to the new entry's page. On failure
-    // the dialog stays open with the text intact (error toast below).
+    // the result to close the editor and jump to the new entry's page. lastSavedEntry
+    // is a StateFlow, so a save completing while nobody collects (configuration
+    // change, tab switch) is still delivered on re-subscription; consumeSavedEntry
+    // clears it so re-collection never re-fires an old jump. saveRequested is reset
+    // on (re)subscription so a restored dialog can never be left wedged.
     LaunchedEffect(viewModel) {
-        viewModel.savedEntry.collect { entry ->
-            saveRequested = false
-            editorOpen = false
-            editorText = ""
-            jumpToEntry(entry)
+        saveRequested = false
+        viewModel.lastSavedEntry.collect { entry ->
+            if (entry != null) {
+                saveRequested = false
+                editorOpen = false
+                editorText = ""
+                jumpToEntry(entry)
+                viewModel.consumeSavedEntry()
+            }
         }
     }
 
@@ -157,6 +170,12 @@ fun JournalingScreen(
             }
             null -> {}
         }
+    }
+
+    // Reopening the calendar resets the selection to today instead of showing a
+    // stale previous pick.
+    LaunchedEffect(calendarOpen) {
+        if (calendarOpen) datePickerState.selectedDateMillis = todayMillis
     }
 
     fun jumpToDay(day: LocalDate) {
@@ -225,14 +244,21 @@ fun JournalingScreen(
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            if (entries.isEmpty()) {
-                Text(
+            when {
+                loadFailed -> Text(
+                    // A load failure must not masquerade as an empty journal.
+                    text = stringResource(R.string.journal_load_failed),
+                    modifier = Modifier.align(Alignment.Center).padding(32.dp),
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center
+                )
+                entries.isEmpty() -> Text(
                     text = stringResource(R.string.empty_journal),
                     modifier = Modifier.align(Alignment.Center).padding(32.dp),
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center
                 )
-            } else when (mode) {
+                else -> when (mode) {
                 JournalMode.DAY -> {
                     // Resolves the pending target once the pages contain it; re-runs
                     // when dayPages changes, so a just-saved entry's page is found as
@@ -243,7 +269,7 @@ fun JournalingScreen(
                         val index = JournalDates.indexOfDay(dayPages, target)
                         if (index >= 0) {
                             pendingDayTarget = null
-                            dayPagerState.animateScrollToPage(index)
+                            scope.launch { dayPagerState.animateScrollToPage(index) }
                         }
                     }
                     HorizontalPager(
@@ -265,7 +291,7 @@ fun JournalingScreen(
                         val index = JournalDates.indexOfWeek(weekPages, target)
                         if (index >= 0) {
                             pendingWeekTarget = null
-                            weekPagerState.animateScrollToPage(index)
+                            scope.launch { weekPagerState.animateScrollToPage(index) }
                         }
                     }
                     HorizontalPager(
@@ -284,6 +310,7 @@ fun JournalingScreen(
                 }
             }
         }
+    }
     }
 
     if (editorOpen) {

@@ -46,16 +46,16 @@ object JournalDates {
     fun entriesForDay(entries: List<JournalEntry>, day: LocalDate, zone: ZoneId): List<JournalEntry> =
         entries.filter { dayOf(it, zone) == day }
 
-    /** Entries of the week starting at [weekStart], newest first (input order preserved). */
-    fun entriesForWeek(entries: List<JournalEntry>, weekStart: LocalDate, zone: ZoneId): List<JournalEntry> =
+    /** Entries of the week starting at [weekStartDay], newest first (input order preserved). */
+    fun entriesForWeek(entries: List<JournalEntry>, weekStartDay: LocalDate, zone: ZoneId): List<JournalEntry> =
         entries.filter {
             val day = dayOf(it, zone)
-            !day.isBefore(weekStart) && day.isBefore(weekStart.plusDays(7))
+            !day.isBefore(weekStartDay) && day.isBefore(weekStartDay.plusDays(7))
         }
 
-    /** The seven days of the week starting at [weekStart]. */
-    fun daysOfWeek(weekStart: LocalDate): List<LocalDate> =
-        (0L..6L).map { weekStart.plusDays(it) }
+    /** The seven days of the week starting at [weekStartDay]. */
+    fun daysOfWeek(weekStartDay: LocalDate): List<LocalDate> =
+        (0L..6L).map { weekStartDay.plusDays(it) }
 
     /** Page index of [day] in [dayPages], or -1 when that day has no entries. */
     fun indexOfDay(dayPages: List<LocalDate>, day: LocalDate): Int = dayPages.indexOf(day)

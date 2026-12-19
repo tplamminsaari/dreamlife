@@ -6,11 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.dreamlife.app.local.entity.JournalEntry
 import com.dreamlife.app.repository.JournalRepository
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
@@ -26,8 +23,8 @@ enum class JournalError { SAVE_FAILED, LOAD_FAILED }
  * and weeks are skipped automatically. Entries arrive newest-first from the DAO.
  *
  * Writes run in [viewModelScope], not the screen's composition scope, so a save
- * survives the user navigating away mid-write. The created entry is emitted on
- * [savedEntry]; the screen consumes it to close the editor and jump to the new
+ * survives the user navigating away mid-write. The created entry is published on
+ * [lastSavedEntry]; the screen consumes it to close the editor and jump to the new
  * entry's page. Mode is intentionally not persisted: it is a browsing preference,
  * and process death resetting to day mode is acceptable (entries live in Room).
  */
@@ -46,8 +43,20 @@ class JournalingViewModel(private val repository: JournalRepository) : ViewModel
     private val _error = MutableStateFlow<JournalError?>(null)
     val error: StateFlow<JournalError?> = _error.asStateFlow()
 
-    private val _savedEntry = MutableSharedFlow<JournalEntry>(extraBufferCapacity = 1)
-    val savedEntry: SharedFlow<JournalEntry> = _savedEntry.asSharedFlow()
+    /** True after a load failure; the screen shows an error body instead of the empty state. */
+    private val _loadFailed = MutableStateFlow(false)
+    val loadFailed: StateFlow<Boolean> = _loadFailed.asStateFlow()
+
+    /**
+     * The most recently saved entry, consumed by the screen to close the editor and
+     * jump to its page. A StateFlow (not a SharedFlow event) so a save that completes
+     * while the screen is not collecting — configuration change, tab switch — is
+     * still delivered to the next collector instead of being dropped. The screen
+     * calls [consumeSavedEntry] after handling it, so re-collection never re-fires
+     * an old jump.
+     */
+    private val _lastSavedEntry = MutableStateFlow<JournalEntry?>(null)
+    val lastSavedEntry: StateFlow<JournalEntry?> = _lastSavedEntry.asStateFlow()
 
     init {
         viewModelScope.launch {
@@ -57,6 +66,7 @@ class JournalingViewModel(private val repository: JournalRepository) : ViewModel
                 throw e
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to load journal entries", e)
+                _loadFailed.value = true
                 _error.value = JournalError.LOAD_FAILED
             }
         }
@@ -71,9 +81,9 @@ class JournalingViewModel(private val repository: JournalRepository) : ViewModel
     }
 
     /**
-     * Saves a new entry and emits it on [savedEntry]. Blank text is rejected here so
-     * the invariant does not depend on the caller. Failures set [error] and leave the
-     * editor open (the screen only closes it on [savedEntry]).
+     * Saves a new entry and publishes it on [lastSavedEntry]. Blank text is rejected
+     * here so the invariant does not depend on the caller. Failures set [error] and
+     * leave the editor open (the screen only closes it on a saved entry).
      */
     fun saveEntry(text: String) {
         if (text.isBlank()) return
@@ -81,7 +91,7 @@ class JournalingViewModel(private val repository: JournalRepository) : ViewModel
             val entry = JournalEntry(text = text.trim())
             try {
                 repository.upsertEntry(entry)
-                _savedEntry.emit(entry)
+                _lastSavedEntry.value = entry
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -89,5 +99,10 @@ class JournalingViewModel(private val repository: JournalRepository) : ViewModel
                 _error.value = JournalError.SAVE_FAILED
             }
         }
+    }
+
+    /** Clears [lastSavedEntry] after the screen has handled it. */
+    fun consumeSavedEntry() {
+        _lastSavedEntry.value = null
     }
 }

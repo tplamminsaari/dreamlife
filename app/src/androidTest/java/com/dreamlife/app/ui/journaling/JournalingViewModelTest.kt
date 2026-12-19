@@ -12,11 +12,12 @@ import com.dreamlife.app.local.AppDatabase
 import com.dreamlife.app.local.entity.JournalEntry
 import com.dreamlife.app.repository.JournalRepository
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -81,20 +82,19 @@ class JournalingViewModelTest {
     }
 
     @Test
-    fun saveEntry_trimsPersistsAndEmitsEntry() = runBlocking {
+    fun saveEntry_trimsPersistsAndPublishesEntry() = runBlocking {
         val viewModel = viewModel()
-        val received = mutableListOf<JournalEntry>()
-        val collector = launch { viewModel.savedEntry.collect { received.add(it) } }
-        try {
-            viewModel.saveEntry("  Hello journal  ")
 
-            awaitUntil { received.isNotEmpty() }
-            assertEquals("Hello journal", received.first().text)
-            awaitUntil { repository.getAllEntriesSnapshot().any { it.text == "Hello journal" } }
-            awaitUntil { viewModel.entries.value.any { it.text == "Hello journal" } }
-        } finally {
-            collector.cancel()
-        }
+        viewModel.saveEntry("  Hello journal  ")
+
+        awaitUntil { viewModel.lastSavedEntry.value != null }
+        assertEquals("Hello journal", viewModel.lastSavedEntry.value!!.text)
+        awaitUntil { repository.getAllEntriesSnapshot().any { it.text == "Hello journal" } }
+        awaitUntil { viewModel.entries.value.any { it.text == "Hello journal" } }
+
+        // Consuming clears the event so re-collection never re-fires an old jump.
+        viewModel.consumeSavedEntry()
+        assertNull(viewModel.lastSavedEntry.value)
     }
 
     @Test
@@ -103,10 +103,13 @@ class JournalingViewModelTest {
 
         viewModel.saveEntry("   ")
 
-        // Longer than any reasonable write latency: nothing may be persisted.
-        delay(200)
+        // Bounded wait instead of a fixed sleep: if a write happened, the entries
+        // flow would emit within the window and the await would return non-null.
+        val appeared = withTimeoutOrNull(300) {
+            awaitUntil { viewModel.entries.value.isNotEmpty() }
+        }
+        assertNull(appeared)
         assertTrue(repository.getAllEntriesSnapshot().isEmpty())
-        assertTrue(viewModel.entries.value.isEmpty())
     }
 
     @Test

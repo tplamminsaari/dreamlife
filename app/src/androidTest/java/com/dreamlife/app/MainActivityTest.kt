@@ -357,4 +357,88 @@ class MainActivityTest {
         composeTestRule.onNode(hasText("OK", substring = false)).performClick()
         composeTestRule.onNode(hasText("OK", substring = false)).assertDoesNotExist()
     }
+
+    @Test
+    fun journalModeToggle_mapsCurrentPageToOtherMode() {
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        val zone = java.time.ZoneId.systemDefault()
+        val thisMonday = JournalDates.weekStart(java.time.LocalDate.now(zone))
+        try {
+            // Two entries in different weeks: this week and two weeks ago.
+            val recent = thisMonday.plusDays(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            val old = thisMonday.minusWeeks(2).plusDays(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            runBlocking {
+                app.journalRepository.upsertEntry(JournalEntry(text = "Recent entry", createdAt = recent))
+                app.journalRepository.upsertEntry(JournalEntry(text = "Old entry", createdAt = old))
+            }
+
+            composeTestRule.onNodeWithText("Journaling").performClick()
+            // Day mode starts on the newest day; swipe to the older day's page.
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Recent entry").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeLeft() }
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Old entry").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Toggling must map the displayed day to ITS week (a non-zero jump to
+            // the older week page), not reset to the newest week. The old page
+            // leaving composition proves the scroll animation actually landed.
+            composeTestRule.onNode(hasText("Week view", substring = false)).performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Old entry").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Recent entry").fetchSemanticsNodes().isEmpty()
+            }
+        } finally {
+            runBlocking { app.journalRepository.deleteAllEntries() }
+        }
+    }
+
+    @Test
+    fun journalSaveWhileBrowsing_jumpsToNewEntry() {
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        val zone = java.time.ZoneId.systemDefault()
+        val thisMonday = JournalDates.weekStart(java.time.LocalDate.now(zone))
+        try {
+            // Two old entries on different days so the pager has pages to browse.
+            val old = thisMonday.minusWeeks(2).plusDays(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            val older = thisMonday.minusWeeks(3).plusDays(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            runBlocking {
+                app.journalRepository.upsertEntry(JournalEntry(text = "Old entry", createdAt = old))
+                app.journalRepository.upsertEntry(JournalEntry(text = "Older entry", createdAt = older))
+            }
+
+            composeTestRule.onNodeWithText("Journaling").performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Old entry").fetchSemanticsNodes().isNotEmpty()
+            }
+            // Browse to the oldest day, then save a new entry (today): the jump to
+            // today's freshly-inserted page is a non-zero scroll animation.
+            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeLeft() }
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Older entry").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            composeTestRule.onNodeWithContentDescription("New entry").performClick()
+            composeTestRule.onNode(hasSetTextAction()).performTextInput("Brand new entry")
+            composeTestRule.onNode(hasText("Save", substring = false)).performClick()
+
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Brand new entry").fetchSemanticsNodes().isNotEmpty()
+            }
+            // The old page leaving composition proves the scroll landed on today's
+            // page instead of stalling mid-animation.
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Older entry").fetchSemanticsNodes().isEmpty()
+            }
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Old entry").fetchSemanticsNodes().isEmpty()
+            }
+        } finally {
+            runBlocking { app.journalRepository.deleteAllEntries() }
+        }
+    }
 }
