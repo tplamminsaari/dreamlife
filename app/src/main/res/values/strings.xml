@@ -21,4 +21,6 @@
     <string name="unexpected_error">Something went wrong. Please try again.</string>
     <string name="no_export_found">No export found in this Drive account. Export first.</string>
     <string name="export_too_large">The export file is too large to import.</string>
+    <string name="add_item">Add item</string>
+    <string name="delete_item">Delete item</string>
 </resources>
