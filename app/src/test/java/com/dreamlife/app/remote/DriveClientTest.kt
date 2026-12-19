@@ -40,6 +40,7 @@ class DriveClientTest {
         assertEquals("Bearer token-abc", query.getHeader("Authorization"))
         assertEquals("name='dreamlife-export.json' and trashed=false", query.requestUrl?.queryParameter("q"))
         assertEquals("drive", query.requestUrl?.queryParameter("spaces"))
+        assertEquals("modifiedTime desc", query.requestUrl?.queryParameter("orderBy"))
 
         val create = server.takeRequest()
         assertEquals("POST", create.method)
@@ -101,5 +102,6 @@ class DriveClientTest {
         }
         assertEquals(401, e.statusCode)
         assertTrue(e.message!!.contains("401"))
+        assertEquals("""{"error":"unauthorized"}""", e.responseBody)
     }
 }

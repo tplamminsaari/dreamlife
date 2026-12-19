@@ -23,6 +23,9 @@ class ChannelsRepository(private val db: AppDatabase) {
 
     fun getAllChannels(): Flow<List<YoutubeChannel>> = channelDao.getAll()
 
+    /** One-shot read for consistent snapshots (e.g. export inside a transaction). */
+    suspend fun getAllChannelsSnapshot(): List<YoutubeChannel> = channelDao.getAllSnapshot()
+
     suspend fun getChannelByUuid(id: String): YoutubeChannel? = channelDao.getById(id)
 
     suspend fun getChannelByChannelId(channelId: String): YoutubeChannel? =
@@ -57,6 +60,9 @@ class ChannelsRepository(private val db: AppDatabase) {
     // Cached video operations
 
     fun getAllVideos(): Flow<List<CachedVideo>> = videoDao.getAll()
+
+    /** One-shot read for consistent snapshots (e.g. export inside a transaction). */
+    suspend fun getAllVideosSnapshot(): List<CachedVideo> = videoDao.getAllSnapshot()
 
     fun getVideosForChannel(channelId: String): Flow<List<CachedVideo>> =
         videoDao.getForChannel(channelId)

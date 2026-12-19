@@ -8,6 +8,9 @@ class JournalRepository(private val dao: JournalEntryDao) {
 
     fun getAllEntries(): Flow<List<JournalEntry>> = dao.getAll()
 
+    /** One-shot read for consistent snapshots (e.g. export inside a transaction). */
+    suspend fun getAllEntriesSnapshot(): List<JournalEntry> = dao.getAllSnapshot()
+
     fun getEntriesForDay(startOfDay: Long, endOfDay: Long): Flow<List<JournalEntry>> =
         dao.getForDay(startOfDay, endOfDay)
 

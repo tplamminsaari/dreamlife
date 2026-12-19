@@ -17,6 +17,11 @@ import com.dreamlife.app.local.entity.YoutubeChannel
 data class BoardItemDto(
     val id: String,
     val type: BoardItemType,
+    /**
+     * Device-local app-private path or bundled asset name. Image *binaries* are not
+     * included in the v1 export, so IMAGE items restored on another device reference a
+     * path that does not exist there; the image export strategy is future work (#20/#12).
+     */
     val sourceUri: String? = null,
     val text: String? = null,
     val offsetX: Float = 0f,

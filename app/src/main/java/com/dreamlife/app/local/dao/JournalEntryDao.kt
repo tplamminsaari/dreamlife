@@ -13,6 +13,10 @@ interface JournalEntryDao {
     @Query("SELECT * FROM journal_entries ORDER BY createdAt DESC")
     fun getAll(): Flow<List<JournalEntry>>
 
+    /** One-shot read for consistent snapshots (e.g. export inside a transaction). */
+    @Query("SELECT * FROM journal_entries ORDER BY createdAt DESC")
+    suspend fun getAllSnapshot(): List<JournalEntry>
+
     @Query("SELECT * FROM journal_entries WHERE id = :id")
     suspend fun getById(id: String): JournalEntry?
 

@@ -1,10 +1,12 @@
 package com.dreamlife.app.ui.export
 
 import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
@@ -20,10 +22,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import kotlinx.coroutines.flow.MutableStateFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.dreamlife.app.R
+import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
  * Top-app-bar overflow menu with the Drive export/import actions. Shows status
@@ -35,20 +37,23 @@ import com.dreamlife.app.R
 @Composable
 fun ExportImportMenu(controller: ExportImportController?) {
     val context = LocalContext.current
-    val activity = context as Activity
+    val activity = context.findActivity()
     val fallbackState = remember { MutableStateFlow<ExportImportState>(ExportImportState.Idle) }
     val state by (controller?.state ?: fallbackState).collectAsState()
     var menuExpanded by remember { mutableStateOf(false) }
 
     val resolutionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartIntentSenderForResult()
-    ) {
-        controller?.onResolutionResult(activity)
+    ) { result ->
+        if (activity != null) controller?.onResolutionResult(activity, result.resultCode)
     }
 
     LaunchedEffect(state) {
         when (val current = state) {
             is ExportImportState.ResolutionRequired -> {
+                // Consume the state first so a recomposition or rotation cannot
+                // re-launch the same consent intent.
+                controller?.markResolving()
                 resolutionLauncher.launch(
                     IntentSenderRequest.Builder(current.intentSender).build()
                 )
@@ -65,13 +70,14 @@ fun ExportImportMenu(controller: ExportImportController?) {
         }
     }
 
-    fun onAction(action: (ExportImportController) -> Unit) {
+    fun onAction(action: (ExportImportController, Activity) -> Unit) {
         menuExpanded = false
         val c = controller
-        if (c == null) {
+        val a = activity
+        if (c == null || a == null) {
             Toast.makeText(context, context.getString(R.string.not_implemented), Toast.LENGTH_SHORT).show()
         } else {
-            action(c)
+            action(c, a)
         }
     }
 
@@ -91,12 +97,19 @@ fun ExportImportMenu(controller: ExportImportController?) {
         ) {
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.export_to_drive)) },
-                onClick = { onAction { it.export(activity) } }
+                onClick = { onAction { c, a -> c.export(a) } }
             )
             DropdownMenuItem(
                 text = { Text(stringResource(R.string.import_from_drive)) },
-                onClick = { onAction { it.import(activity) } }
+                onClick = { onAction { c, a -> c.import(a) } }
             )
         }
     }
+}
+
+/** Unwraps the context chain to find the host Activity, or null in previews/embedded views. */
+private fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

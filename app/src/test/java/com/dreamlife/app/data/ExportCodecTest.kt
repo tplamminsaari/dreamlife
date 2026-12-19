@@ -98,6 +98,53 @@ class ExportCodecTest {
     }
 
     @Test
+    fun decode_rootNotObject_rejected() {
+        assertThrows(ImportException::class.java) { codec.decode("[1,2,3]") }
+    }
+
+    @Test
+    fun decode_versionNotNumber_rejected() {
+        assertThrows(ImportException::class.java) { codec.decode("""{"version":"abc"}""") }
+    }
+
+    @Test
+    fun decode_itemMissingId_rejected() {
+        val json = """
+            {"version":1,"exportedAt":1,
+             "boardItems":[{"type":"TEXT","text":"hi","offsetX":0,"offsetY":0,"rotation":0,"scale":1,"zIndex":0}]}
+        """.trimIndent()
+        val e = assertThrows(ImportException::class.java) { codec.decode(json) }
+        assertTrue(e.message!!.contains("id"))
+    }
+
+    @Test
+    fun decode_unknownBoardItemType_rejected() {
+        val json = """
+            {"version":1,"exportedAt":1,
+             "boardItems":[{"id":"b1","type":"HOLOGRAM","offsetX":0,"offsetY":0,"rotation":0,"scale":1,"zIndex":0}]}
+        """.trimIndent()
+        val e = assertThrows(ImportException::class.java) { codec.decode(json) }
+        assertTrue(e.message!!.contains("HOLOGRAM"))
+    }
+
+    @Test
+    fun decode_itemMissingRequiredField_rejected() {
+        val json = """
+            {"version":1,"exportedAt":1,"journalEntries":[{"id":"j1"}]}
+        """.trimIndent()
+        val e = assertThrows(ImportException::class.java) { codec.decode(json) }
+        assertTrue(e.message!!.contains("text") || e.message!!.contains("createdAt"))
+    }
+
+    @Test
+    fun decode_nullField_rejected() {
+        val json = """
+            {"version":1,"exportedAt":1,"channels":[{"id":null,"channelId":"UC1","title":"T"}]}
+        """.trimIndent()
+        assertThrows(ImportException::class.java) { codec.decode(json) }
+    }
+
+    @Test
     fun mappers_roundTrip_entities() {
         val boardItem = BoardItem(
             id = "b1",

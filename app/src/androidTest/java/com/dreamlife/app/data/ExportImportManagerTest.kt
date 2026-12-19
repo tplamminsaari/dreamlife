@@ -142,6 +142,25 @@ class ExportImportManagerTest {
     }
 
     @Test
+    fun import_semanticallyBrokenItem_rejectedAndDbUntouched() = runBlocking {
+        seedData()
+        // Structurally valid JSON, but a board item without an id fails validation.
+        val json = """
+            {"version":1,"exportedAt":1,
+             "boardItems":[{"type":"TEXT","text":"bad","offsetX":0,"offsetY":0,"rotation":0,"scale":1,"zIndex":0}]}
+        """.trimIndent()
+        try {
+            manager.importFromJson(json)
+            fail("Expected ImportException")
+        } catch (expected: ImportException) {
+            // expected
+        }
+        assertEquals(1, boardRepository.getAllItems().first().size)
+        assertEquals("Dream", boardRepository.getItemById("b1")?.text)
+        assertEquals(1, journalRepository.getAllEntries().first().size)
+    }
+
+    @Test
     fun export_emptyDb_producesValidImportableEnvelope() = runBlocking {
         val json = manager.exportToJson()
         val result = manager.importFromJson(json)
