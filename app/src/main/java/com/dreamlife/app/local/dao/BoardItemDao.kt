@@ -13,6 +13,10 @@ interface BoardItemDao {
     @Query("SELECT * FROM board_items ORDER BY zIndex, rowid")
     fun getAll(): Flow<List<BoardItem>>
 
+    /** One-shot read for consistent snapshots (e.g. export inside a transaction). */
+    @Query("SELECT * FROM board_items ORDER BY zIndex, rowid")
+    suspend fun getAllSnapshot(): List<BoardItem>
+
     @Query("SELECT * FROM board_items WHERE id = :id")
     suspend fun getById(id: String): BoardItem?
 

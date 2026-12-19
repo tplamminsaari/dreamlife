@@ -2,10 +2,15 @@ package com.dreamlife.app
 
 import android.app.Application
 import androidx.room.Room
+import com.dreamlife.app.data.ExportImportManager
 import com.dreamlife.app.local.AppDatabase
+import com.dreamlife.app.remote.DriveClient
+import com.dreamlife.app.remote.DriveExportConfig
+import com.dreamlife.app.remote.GoogleAuthManager
 import com.dreamlife.app.repository.BoardRepository
 import com.dreamlife.app.repository.ChannelsRepository
 import com.dreamlife.app.repository.JournalRepository
+import com.dreamlife.app.ui.export.ExportImportController
 
 class DreamlifeApplication : Application() {
 
@@ -27,5 +32,44 @@ class DreamlifeApplication : Application() {
 
     val channelsRepository: ChannelsRepository by lazy {
         ChannelsRepository(database)
+    }
+
+    val exportImportManager: ExportImportManager by lazy {
+        ExportImportManager(database, boardRepository, journalRepository, channelsRepository)
+    }
+
+    /**
+     * Null while [DriveExportConfig.ENABLED] is false: the overflow menu then shows
+     * "Not implemented" and no database or auth objects are created. See #20.
+     */
+    val exportImportController: ExportImportController? by lazy {
+        if (DriveExportConfig.ENABLED) {
+            val driveClient = DriveClient()
+            val manager = exportImportManager
+            ExportImportController(
+                context = this,
+                tokenProvider = GoogleAuthManager(),
+                exportAction = { token ->
+                    driveClient.uploadExport(token, manager.exportToJson())
+                    getString(R.string.export_success)
+                },
+                importAction = { token ->
+                    val result = manager.importFromJson(driveClient.downloadExport(token))
+                    getString(
+                        R.string.import_success,
+                        result.boardItems,
+                        result.journalEntries,
+                        result.channels,
+                        result.videos
+                    ) + if (result.skippedVideos > 0) {
+                        getString(R.string.import_skipped_videos, result.skippedVideos)
+                    } else {
+                        ""
+                    }
+                }
+            )
+        } else {
+            null
+        }
     }
 }

@@ -7,4 +7,18 @@
     <string name="visionboard_placeholder">Visionboard canvas</string>
     <string name="journaling_placeholder">Journal cards</string>
     <string name="youtube_placeholder">Latest videos</string>
+    <string name="more_actions">More actions</string>
+    <string name="export_to_drive">Export to Drive</string>
+    <string name="import_from_drive">Import from Drive</string>
+    <string name="export_success">Export to Drive complete</string>
+    <string name="import_success">Imported %1$d board items, %2$d journal entries, %3$d channels, %4$d videos</string>
+    <string name="import_skipped_videos"> (%1$d videos skipped: channel missing)</string>
+    <string name="not_implemented">Not implemented</string>
+    <string name="signin_cancelled">Google sign-in cancelled</string>
+    <string name="signin_failed">Google sign-in failed. Please try again.</string>
+    <string name="drive_error">Drive request failed (HTTP %1$d)</string>
+    <string name="drive_network_error">Network error. Check your connection and try again.</string>
+    <string name="unexpected_error">Something went wrong. Please try again.</string>
+    <string name="no_export_found">No export found in this Drive account. Export first.</string>
+    <string name="export_too_large">The export file is too large to import.</string>
 </resources>

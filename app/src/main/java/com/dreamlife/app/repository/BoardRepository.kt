@@ -8,6 +8,9 @@ class BoardRepository(private val dao: BoardItemDao) {
 
     fun getAllItems(): Flow<List<BoardItem>> = dao.getAll()
 
+    /** One-shot read for consistent snapshots (e.g. export inside a transaction). */
+    suspend fun getAllItemsSnapshot(): List<BoardItem> = dao.getAllSnapshot()
+
     suspend fun getItemById(id: String): BoardItem? = dao.getById(id)
 
     suspend fun upsertItem(item: BoardItem) = dao.upsert(item)

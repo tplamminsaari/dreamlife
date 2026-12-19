@@ -13,6 +13,10 @@ interface YoutubeChannelDao {
     @Query("SELECT * FROM youtube_channels ORDER BY title COLLATE NOCASE")
     fun getAll(): Flow<List<YoutubeChannel>>
 
+    /** One-shot read for consistent snapshots (e.g. export inside a transaction). */
+    @Query("SELECT * FROM youtube_channels ORDER BY title COLLATE NOCASE")
+    suspend fun getAllSnapshot(): List<YoutubeChannel>
+
     @Query("SELECT * FROM youtube_channels WHERE id = :id")
     suspend fun getById(id: String): YoutubeChannel?
 

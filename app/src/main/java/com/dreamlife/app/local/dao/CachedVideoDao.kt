@@ -13,6 +13,10 @@ interface CachedVideoDao {
     @Query("SELECT * FROM cached_videos ORDER BY publishedAt DESC, videoId")
     fun getAll(): Flow<List<CachedVideo>>
 
+    /** One-shot read for consistent snapshots (e.g. export inside a transaction). */
+    @Query("SELECT * FROM cached_videos ORDER BY publishedAt DESC, videoId")
+    suspend fun getAllSnapshot(): List<CachedVideo>
+
     @Query("SELECT * FROM cached_videos WHERE channelId = :channelId ORDER BY publishedAt DESC, videoId")
     fun getForChannel(channelId: String): Flow<List<CachedVideo>>
 

@@ -25,7 +25,7 @@ All data is stored locally on the phone. The user can export all data to Google 
 | Background work | WorkManager | periodic check for new YouTube videos |
 | Image picking | Android Photo Picker | no storage permission needed |
 | Image generation | Intent to the Gemini app | per concept |
-| Google Drive | Google Sign-In (Credential Manager) + Drive API v3 | export = upload one JSON file, import = download + upsert by ID |
+| Google Drive | Drive API v3 REST + play-services AuthorizationClient (drive.file scope) | export = upload one JSON file, import = download + upsert by ID. Deviation from the original Credential Manager plan: its google-id library was unresolvable in the build environment (see #10/#20) |
 | DI | Manual (simple factory in `App`/`Application`) | keep it dependency-free; revisit Hilt only if the graph grows |
 | Testing | JUnit 5 (unit tests), JUnit 4 (`AndroidJUnit4`) for instrumented Room/Compose UI tests — JUnit 5 needs an extra plugin on device | plus Robolectric if view-model tests need Android framework |
 | CI | GitHub Actions | lint, unit tests, `assembleDebug` on every PR |
