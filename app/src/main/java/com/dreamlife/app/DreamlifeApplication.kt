@@ -2,10 +2,14 @@ package com.dreamlife.app
 
 import android.app.Application
 import androidx.room.Room
+import com.dreamlife.app.data.ExportImportManager
 import com.dreamlife.app.local.AppDatabase
+import com.dreamlife.app.remote.DriveClient
+import com.dreamlife.app.remote.GoogleAuthManager
 import com.dreamlife.app.repository.BoardRepository
 import com.dreamlife.app.repository.ChannelsRepository
 import com.dreamlife.app.repository.JournalRepository
+import com.dreamlife.app.ui.export.ExportImportController
 
 class DreamlifeApplication : Application() {
 
@@ -27,5 +31,18 @@ class DreamlifeApplication : Application() {
 
     val channelsRepository: ChannelsRepository by lazy {
         ChannelsRepository(database)
+    }
+
+    val exportImportManager: ExportImportManager by lazy {
+        ExportImportManager(database, boardRepository, journalRepository, channelsRepository)
+    }
+
+    val exportImportController: ExportImportController by lazy {
+        ExportImportController(
+            context = this,
+            authManager = GoogleAuthManager(),
+            driveClient = DriveClient(),
+            exportImportManager = exportImportManager
+        )
     }
 }

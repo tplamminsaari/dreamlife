@@ -75,19 +75,25 @@ class ChannelsRepository(private val db: AppDatabase) {
      * Videos whose [CachedVideo.channelId] has no matching channel row are skipped:
      * a refresh racing a channel deletion must not crash, and a deleted channel's
      * videos must not be re-cached. Import flows must upsert channels before videos.
+     *
+     * @return true if the video was upserted, false if it was skipped (channel missing)
      */
-    suspend fun upsertVideo(video: CachedVideo) = db.withTransaction {
+    suspend fun upsertVideo(video: CachedVideo): Boolean = db.withTransaction {
         upsertVideoInTransaction(video)
     }
 
-    suspend fun upsertVideos(videos: List<CachedVideo>) = db.withTransaction {
-        videos.forEach { upsertVideoInTransaction(it) }
+    /**
+     * @return the number of videos actually upserted; orphaned ones are skipped
+     */
+    suspend fun upsertVideos(videos: List<CachedVideo>): Int = db.withTransaction {
+        videos.count { upsertVideoInTransaction(it) }
     }
 
-    private suspend fun upsertVideoInTransaction(video: CachedVideo) {
-        if (channelDao.getByChannelId(video.channelId) == null) return
+    private suspend fun upsertVideoInTransaction(video: CachedVideo): Boolean {
+        if (channelDao.getByChannelId(video.channelId) == null) return false
         val existing = videoDao.getByVideoId(video.videoId)
         videoDao.upsert(if (existing != null) video.copy(id = existing.id) else video)
+        return true
     }
 
     suspend fun updateVideo(video: CachedVideo) = videoDao.update(video)

@@ -7,4 +7,10 @@
     <string name="visionboard_placeholder">Visionboard canvas</string>
     <string name="journaling_placeholder">Journal cards</string>
     <string name="youtube_placeholder">Latest videos</string>
+    <string name="more_actions">More actions</string>
+    <string name="export_to_drive">Export to Drive</string>
+    <string name="import_from_drive">Import from Drive</string>
+    <string name="export_success">Export to Drive complete</string>
+    <string name="import_success">Imported %1$d board items, %2$d journal entries, %3$d channels, %4$d videos</string>
+    <string name="import_skipped_videos"> (%1$d videos skipped: channel missing)</string>
 </resources>

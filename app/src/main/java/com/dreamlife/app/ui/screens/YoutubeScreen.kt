@@ -13,13 +13,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import com.dreamlife.app.R
+import com.dreamlife.app.ui.export.ExportImportController
+import com.dreamlife.app.ui.export.ExportImportMenu
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun YoutubeScreen() {
+fun YoutubeScreen(exportImportController: ExportImportController) {
     Scaffold(
         topBar = {
-            TopAppBar(title = { Text(stringResource(R.string.nav_youtube)) })
+            TopAppBar(
+                title = { Text(stringResource(R.string.nav_youtube)) },
+                actions = { ExportImportMenu(exportImportController) }
+            )
         }
     ) { paddingValues ->
         Box(
