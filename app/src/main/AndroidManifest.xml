@@ -3,6 +3,12 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Package visibility (Android 11+): without this query, getLaunchIntentForPackage
+         for the Gemini app always returns null and the action could never work. -->
+    <queries>
+        <package android:name="com.google.android.apps.bard" />
+    </queries>
+
     <application
         android:name=".DreamlifeApplication"
         android:allowBackup="false"
