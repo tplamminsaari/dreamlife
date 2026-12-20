@@ -23,7 +23,9 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dreamlife.app.local.AppDatabase
 import com.dreamlife.app.local.entity.BoardItemType
+import com.dreamlife.app.local.entity.CachedVideo
 import com.dreamlife.app.local.entity.JournalEntry
+import com.dreamlife.app.local.entity.YoutubeChannel
 import com.dreamlife.app.ui.journaling.JournalDates
 import com.dreamlife.app.ui.screens.JOURNAL_DAY_PAGER_TAG
 import com.dreamlife.app.ui.screens.JOURNAL_WEEK_PAGER_TAG
@@ -51,6 +53,8 @@ class MainActivityTest {
         runBlocking {
             app.boardRepository.deleteAllItems()
             app.journalRepository.deleteAllEntries()
+            app.channelsRepository.deleteAllVideos()
+            app.channelsRepository.deleteAllChannels()
         }
         composeTestRule.waitForIdle()
     }
@@ -82,7 +86,58 @@ class MainActivityTest {
     @Test
     fun tappingYoutubeNavigatesToYoutube() {
         composeTestRule.onNodeWithText("YouTube").performClick()
-        composeTestRule.onNodeWithText("Latest videos").assertIsDisplayed()
+        composeTestRule.onNodeWithText("Add a channel to see the latest videos from your favorite creators.")
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Add channel").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Refresh videos").assertIsDisplayed()
+    }
+
+    @Test
+    fun youtubeAddDialog_opensAndCancels() {
+        composeTestRule.onNodeWithText("YouTube").performClick()
+        composeTestRule.onNodeWithContentDescription("Add channel").performClick()
+
+        // The dialog shows the URL/ID input; Add stays disabled while it is blank.
+        composeTestRule.onNode(hasSetTextAction()).assertIsDisplayed()
+        composeTestRule.onNode(hasText("Add", substring = false)).assertIsNotEnabled()
+
+        composeTestRule.onNode(hasText("Cancel", substring = false)).performClick()
+        composeTestRule.onNode(hasSetTextAction()).assertDoesNotExist()
+    }
+
+    @Test
+    fun youtubeSeededChannelAndVideo_areShown() {
+        // Seed through the app's own repository so its invalidation tracker notifies
+        // the UI; the YouTube VM reads the current state when the tab is opened.
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        runBlocking {
+            app.channelsRepository.upsertChannel(
+                YoutubeChannel(id = "uuid-yt-1", channelId = "UCtestchannel1234567890", title = "Test Channel")
+            )
+            app.channelsRepository.upsertVideo(
+                CachedVideo(
+                    channelId = "UCtestchannel1234567890",
+                    videoId = "abc12345678",
+                    title = "First Video",
+                    thumbnailUrl = "https://i.ytimg.com/vi/abc12345678/hqdefault.jpg",
+                    publishedAt = System.currentTimeMillis()
+                )
+            )
+        }
+
+        composeTestRule.onNodeWithText("YouTube").performClick()
+
+        composeTestRule.waitUntil(5_000) {
+            composeTestRule.onAllNodesWithText("First Video").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeTestRule.onNodeWithText("First Video").assertIsDisplayed()
+        // The channel title appears as a filter chip and next to the video's date.
+        composeTestRule.waitUntil(5_000) {
+            composeTestRule.onAllNodesWithText("Test Channel").fetchSemanticsNodes().isNotEmpty()
+        }
+        // The empty-state text is replaced by the channel row + video list.
+        composeTestRule.onNodeWithText("Add a channel to see the latest videos from your favorite creators.")
+            .assertDoesNotExist()
     }
 
     @Test

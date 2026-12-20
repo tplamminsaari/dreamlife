@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Debug builds only (instrumented tests run the debug build): allow cleartext
+         HTTP so tests can point the RSS/Drive clients at a local MockWebServer.
+         Release builds keep the platform default (cleartext blocked). -->
+    <application android:usesCleartextTraffic="true" />
+
+</manifest>

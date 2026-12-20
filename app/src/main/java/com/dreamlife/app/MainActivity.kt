@@ -30,6 +30,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.dreamlife.app.repository.BoardRepository
+import com.dreamlife.app.repository.ChannelsRepository
 import com.dreamlife.app.repository.JournalRepository
 import com.dreamlife.app.ui.export.ExportImportController
 import com.dreamlife.app.ui.navigation.Screen
@@ -52,7 +53,8 @@ class MainActivity : ComponentActivity() {
                     isLargeScreen = windowSizeClass.widthSizeClass >= WindowWidthSizeClass.Medium,
                     exportImportController = app.exportImportController,
                     boardRepository = app.boardRepository,
-                    journalRepository = app.journalRepository
+                    journalRepository = app.journalRepository,
+                    channelsRepository = app.channelsRepository
                 )
             }
         }
@@ -64,7 +66,8 @@ fun DreamlifeApp(
     isLargeScreen: Boolean,
     exportImportController: ExportImportController?,
     boardRepository: BoardRepository,
-    journalRepository: JournalRepository
+    journalRepository: JournalRepository,
+    channelsRepository: ChannelsRepository
 ) {
     val navController = rememberNavController()
 
@@ -73,9 +76,9 @@ fun DreamlifeApp(
         color = MaterialTheme.colorScheme.background
     ) {
         if (isLargeScreen) {
-            LargeScreenLayout(navController, exportImportController, boardRepository, journalRepository)
+            LargeScreenLayout(navController, exportImportController, boardRepository, journalRepository, channelsRepository)
         } else {
-            SmallScreenLayout(navController, exportImportController, boardRepository, journalRepository)
+            SmallScreenLayout(navController, exportImportController, boardRepository, journalRepository, channelsRepository)
         }
     }
 }
@@ -85,7 +88,8 @@ private fun SmallScreenLayout(
     navController: NavHostController,
     exportImportController: ExportImportController?,
     boardRepository: BoardRepository,
-    journalRepository: JournalRepository
+    journalRepository: JournalRepository,
+    channelsRepository: ChannelsRepository
 ) {
     Scaffold(
         bottomBar = {
@@ -106,6 +110,7 @@ private fun SmallScreenLayout(
             exportImportController = exportImportController,
             boardRepository = boardRepository,
             journalRepository = journalRepository,
+            channelsRepository = channelsRepository,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(contentPadding)
@@ -118,7 +123,8 @@ private fun LargeScreenLayout(
     navController: NavHostController,
     exportImportController: ExportImportController?,
     boardRepository: BoardRepository,
-    journalRepository: JournalRepository
+    journalRepository: JournalRepository,
+    channelsRepository: ChannelsRepository
 ) {
     Row(modifier = Modifier.fillMaxSize()) {
         NavigationRail {
@@ -136,6 +142,7 @@ private fun LargeScreenLayout(
             exportImportController = exportImportController,
             boardRepository = boardRepository,
             journalRepository = journalRepository,
+            channelsRepository = channelsRepository,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxSize()
@@ -171,6 +178,7 @@ private fun AppNavHost(
     exportImportController: ExportImportController?,
     boardRepository: BoardRepository,
     journalRepository: JournalRepository,
+    channelsRepository: ChannelsRepository,
     modifier: Modifier = Modifier
 ) {
     NavHost(
@@ -182,6 +190,6 @@ private fun AppNavHost(
             VisionboardScreen(boardRepository, exportImportController)
         }
         composable(Screen.Journaling.route) { JournalingScreen(journalRepository, exportImportController) }
-        composable(Screen.Youtube.route) { YoutubeScreen(exportImportController) }
+        composable(Screen.Youtube.route) { YoutubeScreen(channelsRepository, exportImportController) }
     }
 }
