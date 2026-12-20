@@ -38,9 +38,11 @@ object FeedRefreshScheduler {
         val request = OneTimeWorkRequestBuilder<FeedRefreshWorker>()
             .setConstraints(constraints)
             .build()
+        // KEEP, not REPLACE: a refresh already running or pending is left alone
+        // instead of being cancelled and restarted from scratch.
         WorkManager.getInstance(context).enqueueUniqueWork(
             ONE_OFF_WORK_NAME,
-            ExistingWorkPolicy.REPLACE,
+            ExistingWorkPolicy.KEEP,
             request
         )
     }

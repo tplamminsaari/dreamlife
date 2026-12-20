@@ -199,16 +199,17 @@ class YouTubeViewModelTest {
 
     @Test
     fun flows_emitNewestFirst() = runBlocking {
+        val now = System.currentTimeMillis()
         repository.upsertChannel(
             YoutubeChannel(id = "uuid-1", channelId = CHANNEL_ID, title = "T")
         )
         repository.upsertVideo(
             CachedVideo(channelId = CHANNEL_ID, videoId = "v-old", title = "Old",
-                thumbnailUrl = "url", publishedAt = 1_000L)
+                thumbnailUrl = "url", publishedAt = now - 2 * DAY_MS)
         )
         repository.upsertVideo(
             CachedVideo(channelId = CHANNEL_ID, videoId = "v-new", title = "New",
-                thumbnailUrl = "url", publishedAt = 2_000L)
+                thumbnailUrl = "url", publishedAt = now - 1 * DAY_MS)
         )
         val viewModel = viewModel(FakeResolver(null))
 
@@ -216,5 +217,30 @@ class YouTubeViewModelTest {
 
         assertEquals(listOf("v-new", "v-old"), viewModel.videos.value.map { it.videoId })
         assertEquals(listOf(CHANNEL_ID), viewModel.channels.value.map { it.channelId })
+    }
+
+    @Test
+    fun videosFlow_hidesVideosOlderThanAWeek() = runBlocking {
+        // The past-week window is enforced on read too: if refreshes stop
+        // succeeding, month-old cached videos must not stay visible.
+        val now = System.currentTimeMillis()
+        repository.upsertChannel(
+            YoutubeChannel(id = "uuid-1", channelId = CHANNEL_ID, title = "T")
+        )
+        repository.upsertVideo(
+            CachedVideo(channelId = CHANNEL_ID, videoId = "v-recent", title = "Recent",
+                thumbnailUrl = "url", publishedAt = now - 2 * DAY_MS)
+        )
+        repository.upsertVideo(
+            CachedVideo(channelId = CHANNEL_ID, videoId = "v-ancient", title = "Ancient",
+                thumbnailUrl = "url", publishedAt = now - 30 * DAY_MS)
+        )
+        val viewModel = viewModel(FakeResolver(null))
+
+        awaitUntil { viewModel.videos.value.isNotEmpty() }
+
+        assertEquals(listOf("v-recent"), viewModel.videos.value.map { it.videoId })
+        // Both rows are still in the DB; only the flow filters.
+        assertEquals(2, repository.getAllVideosSnapshot().size)
     }
 }

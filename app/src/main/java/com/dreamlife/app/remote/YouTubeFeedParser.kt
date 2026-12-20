@@ -41,7 +41,20 @@ object YouTubeFeedParser {
     )
 
     fun parse(xml: String): Feed {
-        val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = true
+            // Harden against XXE / billion laughs: the feed normally comes from
+            // youtube.com over TLS, but debug builds permit cleartext to local
+            // hosts, so do not parse untrusted DTDs/entities. Features that the
+            // platform parser does not support are skipped silently.
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+            runCatching { setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+            runCatching { isXIncludeAware = false }
+            runCatching { setExpandEntityReferences(false) }
+        }
         val doc = try {
             factory.newDocumentBuilder().parse(InputSource(StringReader(xml)))
         } catch (e: Exception) {
@@ -73,9 +86,11 @@ object YouTubeFeedParser {
             .item(0)?.textContent?.trim().orEmpty()
         val publishedRaw = entry.getElementsByTagNameNS(NS_ATOM, "published")
             .item(0)?.textContent?.trim()
+        // A missing or unparsable timestamp is a parse failure, not 1970-01-01:
+        // 0L would silently fail every recency filter and render as a 1970 date.
         val publishedAt = publishedRaw?.let {
             runCatching { Instant.parse(it).toEpochMilli() }.getOrNull()
-        } ?: 0L
+        } ?: throw FeedParseException("Entry $videoId has no valid atom:published")
         val thumbnailUrl = entry.getElementsByTagNameNS(NS_MEDIA, "thumbnail")
             .item(0)?.attributes?.getNamedItem("url")?.nodeValue.orEmpty()
         // Prefer the alternate link; fall back to the canonical watch URL.
@@ -104,4 +119,7 @@ object YouTubeFeedParser {
         if (CHANNEL_ID_REGEX.matches(trimmed)) return trimmed
         return CHANNEL_URL_REGEX.find(trimmed)?.groupValues?.get(1)
     }
+
+    /** True when [id] has the shape of a YouTube channel ID (UC + word chars/dashes). */
+    fun isValidChannelId(id: String): Boolean = CHANNEL_ID_REGEX.matches(id)
 }

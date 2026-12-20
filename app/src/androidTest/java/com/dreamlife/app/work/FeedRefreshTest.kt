@@ -120,7 +120,7 @@ $entryXml
     }
 
     @Test
-    fun refreshAll_httpErrorReturnsTrue() = runBlocking {
+    fun refreshAll_http500IsTransientAndReturnsTrue() = runBlocking {
         seedChannel()
         server.enqueue(MockResponse().setResponseCode(500))
 
@@ -131,13 +131,26 @@ $entryXml
     }
 
     @Test
-    fun refreshAll_malformedFeedReturnsTrue() = runBlocking {
+    fun refreshAll_http404IsPermanentAndNotRetried() = runBlocking {
+        // A deleted/renamed channel returns 404 forever; retrying it would burn
+        // battery and never let the worker settle, so it is logged and skipped.
+        seedChannel()
+        server.enqueue(MockResponse().setResponseCode(404))
+
+        val hadFailure = FeedRefresh.refreshAll(repository, client(), NOW)
+
+        assertFalse(hadFailure)
+        assertTrue(repository.getAllVideosSnapshot().isEmpty())
+    }
+
+    @Test
+    fun refreshAll_malformedFeedIsPermanentAndNotRetried() = runBlocking {
         seedChannel()
         server.enqueue(MockResponse().setBody("this is not xml"))
 
         val hadFailure = FeedRefresh.refreshAll(repository, client(), NOW)
 
-        assertTrue(hadFailure)
+        assertFalse(hadFailure)
         assertTrue(repository.getAllVideosSnapshot().isEmpty())
     }
 

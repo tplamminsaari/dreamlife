@@ -86,6 +86,12 @@ class MainActivityTest {
     @Test
     fun tappingYoutubeNavigatesToYoutube() {
         composeTestRule.onNodeWithText("YouTube").performClick()
+        // The screen shows a spinner until the first Room emission, so wait for
+        // the empty state instead of asserting immediately.
+        composeTestRule.waitUntil(5_000) {
+            composeTestRule.onAllNodesWithText("Add a channel to see the latest videos from your favorite creators.")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeTestRule.onNodeWithText("Add a channel to see the latest videos from your favorite creators.")
             .assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("Add channel").assertIsDisplayed()

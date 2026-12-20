@@ -7,6 +7,7 @@ import com.dreamlife.app.local.AppDatabase
 import com.dreamlife.app.remote.DriveClient
 import com.dreamlife.app.remote.DriveExportConfig
 import com.dreamlife.app.remote.GoogleAuthManager
+import com.dreamlife.app.remote.YouTubeChannelResolver
 import com.dreamlife.app.remote.YouTubeRssClient
 import com.dreamlife.app.repository.BoardRepository
 import com.dreamlife.app.repository.ChannelsRepository
@@ -24,7 +25,20 @@ class DreamlifeApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        FeedRefreshScheduler.enqueuePeriodic(this)
+        // Skip scheduling under instrumentation: instrumented tests must stay
+        // hermetic (no real youtube.com fetches, no worker mutating the app DB
+        // mid-test). The androidx.test classes are only on the classpath of the
+        // test APK, so their presence identifies a test run.
+        if (!isTestHarness()) {
+            FeedRefreshScheduler.enqueuePeriodic(this)
+        }
+    }
+
+    private fun isTestHarness(): Boolean = try {
+        Class.forName("androidx.test.platform.app.InstrumentationRegistry")
+        true
+    } catch (e: ClassNotFoundException) {
+        false
     }
 
     val database: AppDatabase by lazy {
@@ -47,8 +61,13 @@ class DreamlifeApplication : Application() {
         ChannelsRepository(database)
     }
 
-    /** Shared client for feed fetches (worker + resolver default). */
+    /** Shared client for feed fetches (worker + resolver). */
     val youTubeRssClient: YouTubeRssClient by lazy { YouTubeRssClient() }
+
+    /** Shared resolver so screens do not each build their own OkHttp client. */
+    val youTubeChannelResolver: YouTubeChannelResolver by lazy {
+        YouTubeChannelResolver(youTubeRssClient)
+    }
 
     val exportImportManager: ExportImportManager by lazy {
         ExportImportManager(database, boardRepository, journalRepository, channelsRepository)

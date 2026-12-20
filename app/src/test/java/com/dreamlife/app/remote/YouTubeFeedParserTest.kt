@@ -117,6 +117,42 @@ class YouTubeFeedParserTest {
     }
 
     @Test
+    fun parse_missingPublishedThrows() {
+        val xml = sampleFeed.replace(
+            "<published>2025-06-10T12:00:00+00:00</published>",
+            ""
+        )
+        assertThrows(FeedParseException::class.java) {
+            YouTubeFeedParser.parse(xml)
+        }
+    }
+
+    @Test
+    fun parse_unparsablePublishedThrows() {
+        val xml = sampleFeed.replace(
+            "<published>2025-06-10T12:00:00+00:00</published>",
+            "<published>not-a-date</published>"
+        )
+        assertThrows(FeedParseException::class.java) {
+            YouTubeFeedParser.parse(xml)
+        }
+    }
+
+    @Test
+    fun parse_doctypeEntityAttackRejected() {
+        // XXE hardening: a DOCTYPE with an external entity must not be resolved.
+        val xml = """<?xml version="1.0"?>
+<!DOCTYPE feed [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>
+<feed xmlns:yt="http://www.youtube.com/xml/schemas/2015" xmlns="http://www.w3.org/2005/Atom">
+  <yt:channelId>UCtestchannel1234567890</yt:channelId>
+  <title>&xxe;</title>
+</feed>"""
+        assertThrows(FeedParseException::class.java) {
+            YouTubeFeedParser.parse(xml)
+        }
+    }
+
+    @Test
     fun extractChannelId_acceptsRawId() {
         assertEquals("UCtestchannel1234567890", YouTubeFeedParser.extractChannelId("UCtestchannel1234567890"))
         assertEquals("UCtestchannel1234567890", YouTubeFeedParser.extractChannelId("  UCtestchannel1234567890  "))

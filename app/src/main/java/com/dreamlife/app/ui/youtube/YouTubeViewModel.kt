@@ -41,6 +41,11 @@ class YouTubeViewModel(
     private val _videos = MutableStateFlow<List<CachedVideo>>(emptyList())
     val videos: StateFlow<List<CachedVideo>> = _videos.asStateFlow()
 
+    /** False until the first channels emission, so the screen can show a spinner
+     *  instead of flashing the empty state on first composition. */
+    private val _channelsLoaded = MutableStateFlow(false)
+    val channelsLoaded: StateFlow<Boolean> = _channelsLoaded.asStateFlow()
+
     private val _error = MutableStateFlow<YouTubeError?>(null)
     val error: StateFlow<YouTubeError?> = _error.asStateFlow()
 
@@ -56,7 +61,12 @@ class YouTubeViewModel(
     init {
         viewModelScope.launch {
             try {
-                repository.getAllChannels().collect { _channels.value = it }
+                repository.getAllChannels().collect {
+                    _channels.value = it
+                    _channelsLoaded.value = true
+                    // A successful emission clears a previous transient failure.
+                    _loadFailed.value = false
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -67,7 +77,14 @@ class YouTubeViewModel(
         }
         viewModelScope.launch {
             try {
-                repository.getAllVideos().collect { _videos.value = it }
+                repository.getAllVideos().collect { list ->
+                    // The past-week window is enforced on read as well as on write:
+                    // if refreshes stop succeeding (offline, backoff), month-old
+                    // videos must not stay visible indefinitely.
+                    val cutoff = System.currentTimeMillis() - FeedRefresh.SEVEN_DAYS_MS
+                    _videos.value = list.filter { it.publishedAt >= cutoff }
+                    _loadFailed.value = false
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,7 +54,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dreamlife.app.R
 import com.dreamlife.app.local.entity.CachedVideo
 import com.dreamlife.app.local.entity.YoutubeChannel
-import com.dreamlife.app.remote.YouTubeChannelResolver
+import com.dreamlife.app.remote.ChannelResolver
 import com.dreamlife.app.repository.ChannelsRepository
 import com.dreamlife.app.ui.export.ExportImportController
 import com.dreamlife.app.ui.export.ExportImportMenu
@@ -70,17 +71,18 @@ import java.time.format.FormatStyle
 @Composable
 fun YoutubeScreen(
     channelsRepository: ChannelsRepository,
+    channelResolver: ChannelResolver,
     exportImportController: ExportImportController?
 ) {
     val context = LocalContext.current
     val zone = remember { ZoneId.systemDefault() }
-    val resolver = remember { YouTubeChannelResolver() }
-    val factory = remember(channelsRepository, resolver) {
-        YouTubeViewModelFactory(channelsRepository, resolver)
+    val factory = remember(channelsRepository, channelResolver) {
+        YouTubeViewModelFactory(channelsRepository, channelResolver)
     }
     val viewModel: YouTubeViewModel = viewModel(factory = factory)
     val channels by viewModel.channels.collectAsState()
     val videos by viewModel.videos.collectAsState()
+    val channelsLoaded by viewModel.channelsLoaded.collectAsState()
     val error by viewModel.error.collectAsState()
     val loadFailed by viewModel.loadFailed.collectAsState()
     val addInFlight by viewModel.addInFlight.collectAsState()
@@ -119,10 +121,15 @@ fun YoutubeScreen(
     }
 
     fun openVideo(video: CachedVideo) {
-        val intent = Intent(
-            Intent.ACTION_VIEW,
-            Uri.parse("https://www.youtube.com/watch?v=${video.videoId}")
-        )
+        // Built with Uri.Builder so an imported row with an unusual videoId cannot
+        // break out of the query parameter.
+        val uri = Uri.Builder()
+            .scheme("https")
+            .authority("www.youtube.com")
+            .path("watch")
+            .appendQueryParameter("v", video.videoId)
+            .build()
+        val intent = Intent(Intent.ACTION_VIEW, uri)
         try {
             context.startActivity(intent)
         } catch (e: ActivityNotFoundException) {
@@ -160,6 +167,7 @@ fun YoutubeScreen(
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center
                 )
+                !channelsLoaded -> CircularProgressIndicator(Modifier.align(Alignment.Center))
                 channels.isEmpty() -> Text(
                     text = stringResource(R.string.empty_channels),
                     modifier = Modifier.align(Alignment.Center).padding(32.dp),
@@ -171,7 +179,7 @@ fun YoutubeScreen(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(channels) { channel ->
+                        items(channels, key = { it.id }) { channel ->
                             Surface(
                                 shape = RoundedCornerShape(16.dp),
                                 color = MaterialTheme.colorScheme.secondaryContainer
@@ -254,7 +262,7 @@ private fun VideoList(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(videos) { video ->
+        items(videos, key = { it.id }) { video ->
             Card(
                 onClick = { onVideoClick(video) },
                 modifier = Modifier.fillMaxWidth()

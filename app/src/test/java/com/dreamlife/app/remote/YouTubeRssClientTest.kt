@@ -1,8 +1,10 @@
 package com.dreamlife.app.remote
 
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
@@ -41,13 +43,46 @@ class YouTubeRssClientTest {
     }
 
     @Test
-    fun fetchFeed_httpErrorThrowsIOException() {
+    fun fetchFeed_httpErrorThrowsHttpStatusException() {
         server.enqueue(MockResponse().setResponseCode(404))
 
-        val e = assertThrows(IOException::class.java) {
+        val e = assertThrows(YouTubeRssClient.HttpStatusException::class.java) {
             runBlocking { client.fetchFeed("UCtestchannel1234567890") }
         }
-        assertEquals("HTTP 404", e.message)
+        assertEquals(404, e.code)
+    }
+
+    @Test
+    fun fetchFeed_truncatedBodyResumesWithExceptionInsteadOfHanging() {
+        // The socket dies mid-body: body.string() throws inside OkHttp's onResponse
+        // callback. OkHttp only logs callback exceptions, so without an explicit
+        // try/catch the continuation would never resume and the caller would hang.
+        server.enqueue(
+            MockResponse()
+                .setBody("<feed>partial")
+                .setSocketPolicy(SocketPolicy.DISCONNECT_DURING_RESPONSE_BODY)
+        )
+
+        val e = assertThrows(IOException::class.java) {
+            runBlocking {
+                withTimeout(10_000) { client.fetchFeed("UCtestchannel1234567890") }
+            }
+        }
+        // A truncation is a network-level failure, not an HTTP status.
+        assertEquals(false, e is YouTubeRssClient.HttpStatusException)
+    }
+
+    @Test
+    fun fetchFeed_oversizedBodyThrows() {
+        // MockWebServer derives Content-Length from the body, so serve a real
+        // oversized body: the declared-size check must reject it before reading.
+        server.enqueue(
+            MockResponse().setBody("x".repeat((YouTubeRssClient.MAX_RESPONSE_BYTES + 1).toInt()))
+        )
+
+        assertThrows(IOException::class.java) {
+            runBlocking { client.fetchFeed("UCtestchannel1234567890") }
+        }
     }
 
     @Test

@@ -2,9 +2,11 @@ package com.dreamlife.app.work
 
 import android.util.Log
 import com.dreamlife.app.local.entity.CachedVideo
+import com.dreamlife.app.remote.FeedParseException
 import com.dreamlife.app.remote.YouTubeFeedParser
 import com.dreamlife.app.remote.YouTubeRssClient
 import com.dreamlife.app.repository.ChannelsRepository
+import java.io.IOException
 
 /**
  * The feed-refresh logic, separated from [FeedRefreshWorker] so it is testable
@@ -14,7 +16,9 @@ import com.dreamlife.app.repository.ChannelsRepository
  * [SEVEN_DAYS_MS], and prunes older cached videos. Per-channel failures don't
  * abort the whole refresh.
  *
- * @return true if any channel failed (the worker maps this to Result.retry())
+ * @return true if any channel failed *transiently* (the worker maps this to
+ * Result.retry()); permanent failures (dead channel, broken feed) are logged
+ * and skipped so a single stale channel cannot retry forever.
  */
 object FeedRefresh {
 
@@ -50,8 +54,12 @@ object FeedRefresh {
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                Log.e(TAG, "Failed to refresh feed for ${channel.channelId}", e)
-                hadFailure = true
+                if (isTransient(e)) {
+                    Log.e(TAG, "Transient failure refreshing ${channel.channelId}; will retry", e)
+                    hadFailure = true
+                } else {
+                    Log.w(TAG, "Permanent failure refreshing ${channel.channelId}; skipping", e)
+                }
             }
         }
 
@@ -64,5 +72,17 @@ object FeedRefresh {
             hadFailure = true
         }
         return hadFailure
+    }
+
+    /**
+     * True for failures worth retrying (network errors, 5xx, 408/429); false for
+     * permanent ones (other 4xx such as a deleted channel's 404, broken feeds).
+     */
+    private fun isTransient(e: Exception): Boolean = when (e) {
+        is YouTubeRssClient.HttpStatusException ->
+            e.code == 408 || e.code == 429 || e.code >= 500
+        is FeedParseException -> false
+        is IOException -> true
+        else -> true
     }
 }
