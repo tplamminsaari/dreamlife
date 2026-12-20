@@ -78,10 +78,12 @@ class VisionboardCanvasTest {
 
     @After
     fun tearDown() {
-        // Only cancel the scope — the in-memory DB is intentionally NOT closed
-        // here: Room's flow cleanup runs asynchronously on the query executor and
-        // closing immediately after store.clear() races it (can crash the whole
-        // instrumentation process). Each setUp() builds a fresh in-memory DB.
+        // Only cancel the scope — the (in-memory) DB is intentionally NOT closed
+        // here. Room's flow collection cleanup runs asynchronously on the query
+        // executor, and closing the DB immediately after store.clear() races it
+        // (IllegalStateException from removeObserver crashes the whole
+        // instrumentation process). The in-memory instance is per-test and
+        // harmless once the process moves on.
         store.clear()
     }
 

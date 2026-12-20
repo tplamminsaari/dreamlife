@@ -22,13 +22,13 @@ import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.UUID
 
 /** ViewModel behavior against a real (file-backed) Room database on the emulator. */
 @RunWith(AndroidJUnit4::class)
 class VisionboardViewModelTest {
 
     private companion object {
-        const val DB_NAME = "visionboard-viewmodel-test.db"
         const val DEBOUNCE_MS = 80L
     }
 
@@ -40,8 +40,11 @@ class VisionboardViewModelTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        context.deleteDatabase(DB_NAME)
-        db = Room.databaseBuilder(context, AppDatabase::class.java, DB_NAME).build()
+        // A unique file per test: the previous test's DB instance is deliberately
+        // left open (see tearDown), so a shared name would mean deleting a file
+        // that a live Room instance still holds.
+        val dbName = "visionboard-vm-test-${UUID.randomUUID()}.db"
+        db = Room.databaseBuilder(context, AppDatabase::class.java, dbName).build()
         repository = BoardRepository(db.boardItemDao())
         store = ViewModelStore()
     }
@@ -51,9 +54,9 @@ class VisionboardViewModelTest {
         // Only cancel the scope — the DB is intentionally NOT closed here. Room's
         // flow collection cleanup runs asynchronously on the query executor, and
         // closing the DB immediately after store.clear() races it
-        // (IllegalStateException from removeObserver can crash the whole
-        // instrumentation process). The next setUp() deletes the file and builds
-        // a fresh instance; the open one is left unused.
+        // (IllegalStateException from removeObserver crashes the whole
+        // instrumentation process). The open instance is harmless: each test uses
+        // its own database file.
         store.clear()
     }
 

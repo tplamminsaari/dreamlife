@@ -33,6 +33,9 @@ class YouTubeRssClient(
     /** A non-2xx response; [code] lets callers tell permanent (4xx) from transient (5xx) failures. */
     class HttpStatusException(val code: Int) : IOException("HTTP $code")
 
+    /** The response exceeded [MAX_RESPONSE_BYTES]; permanent — retrying will not shrink it. */
+    class ResponseTooLargeException(message: String) : IOException(message)
+
     companion object {
         const val DEFAULT_FEED_BASE_URL = "https://www.youtube.com/feeds/videos.xml"
 
@@ -78,7 +81,7 @@ class YouTubeRssClient(
                             if (declaredSize != null && declaredSize > MAX_RESPONSE_BYTES) {
                                 if (cont.isActive) {
                                     cont.resumeWithException(
-                                        IOException("Response too large: $declaredSize bytes")
+                                        ResponseTooLargeException("Response too large: $declaredSize bytes")
                                     )
                                 }
                                 return@use
@@ -115,7 +118,7 @@ class YouTubeRssClient(
                 val read = input.read(buffer)
                 if (read == -1) break
                 total += read
-                if (total > MAX_RESPONSE_BYTES) throw IOException("Response too large")
+                if (total > MAX_RESPONSE_BYTES) throw ResponseTooLargeException("Response too large")
                 out.write(buffer, 0, read)
             }
             return out.toString(charset.name())

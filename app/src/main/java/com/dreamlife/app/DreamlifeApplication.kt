@@ -30,7 +30,9 @@ class DreamlifeApplication : Application() {
         // mid-test). The androidx.test classes are only on the classpath of the
         // test APK, so their presence identifies a test run.
         if (!isTestHarness()) {
-            FeedRefreshScheduler.enqueuePeriodic(this)
+            // WorkManager.getInstance() does disk I/O on first use; keep it off
+            // the main thread like the screen's refresh enqueue does.
+            Thread { FeedRefreshScheduler.enqueuePeriodic(this) }.start()
         }
     }
 

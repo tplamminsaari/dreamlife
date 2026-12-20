@@ -89,7 +89,23 @@ class YouTubeRssClientTest {
             MockResponse().setBody("x".repeat((YouTubeRssClient.MAX_RESPONSE_BYTES + 1).toInt()))
         )
 
-        assertThrows(IOException::class.java) {
+        assertThrows(YouTubeRssClient.ResponseTooLargeException::class.java) {
+            runBlocking { client.fetchFeed("UCtestchannel1234567890") }
+        }
+    }
+
+    @Test
+    fun fetchFeed_chunkedOversizedBodyThrows() {
+        // Chunked encoding carries no Content-Length, so only the streaming cap
+        // in readCapped can catch this — the regression the cap was added for.
+        server.enqueue(
+            MockResponse().setChunkedBody(
+                "x".repeat((YouTubeRssClient.MAX_RESPONSE_BYTES + 1).toInt()),
+                8192
+            )
+        )
+
+        assertThrows(YouTubeRssClient.ResponseTooLargeException::class.java) {
             runBlocking { client.fetchFeed("UCtestchannel1234567890") }
         }
     }

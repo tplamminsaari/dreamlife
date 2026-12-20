@@ -91,10 +91,11 @@ object FeedRefresh {
     /**
      * True only for failures worth retrying (network errors, 5xx, 408/429).
      * Everything else — 4xx such as a deleted channel's 404, broken feeds,
-     * unexpected programming errors — is permanent: retrying it forever would
-     * burn battery and never let the worker settle.
+     * oversized responses, unexpected programming errors — is permanent:
+     * retrying it forever would burn battery and never let the worker settle.
      */
     private fun isTransient(e: Exception): Boolean = when (e) {
+        is YouTubeRssClient.ResponseTooLargeException -> false
         is YouTubeRssClient.HttpStatusException ->
             e.code == 408 || e.code == 429 || e.code >= 500
         is FeedParseException -> false

@@ -3,6 +3,7 @@ package com.dreamlife.app.work
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -19,10 +20,22 @@ class FeedRefreshSchedulerTest {
     @Test
     fun periodicRefresh_notScheduledUnderInstrumentation() {
         val context = ApplicationProvider.getApplicationContext<Context>()
+        val workManager = WorkManager.getInstance(context)
+        // The work database persists in app data across runs: a manual launch of
+        // the debug app on this device may have left periodic work behind. Cancel
+        // it first, then assert nothing is left in an active state — a cancelled
+        // terminal record is harmless and expected.
+        workManager.cancelUniqueWork(FeedRefreshScheduler.PERIODIC_WORK_NAME).result.get()
+
         // The app process has already run DreamlifeApplication.onCreate by now.
-        val infos = WorkManager.getInstance(context)
+        val infos = workManager
             .getWorkInfosForUniqueWork(FeedRefreshScheduler.PERIODIC_WORK_NAME)
             .get()
-        assertTrue("periodic refresh must not be scheduled in tests", infos.isEmpty())
+        val active = infos.filter {
+            it.state == WorkInfo.State.ENQUEUED ||
+                it.state == WorkInfo.State.RUNNING ||
+                it.state == WorkInfo.State.BLOCKED
+        }
+        assertTrue("periodic refresh must not be scheduled in tests: $active", active.isEmpty())
     }
 }

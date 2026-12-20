@@ -1,6 +1,7 @@
 package com.dreamlife.app.remote
 
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.jupiter.api.AfterEach
@@ -14,6 +15,9 @@ class YouTubeChannelResolverTest {
 
     private companion object {
         const val CHANNEL_ID = "UCtestchannel1234567890"
+
+        /** Shared across tests so idle dispatcher threads do not linger per test. */
+        val sharedHttp: OkHttpClient = OkHttpClient()
     }
 
     private lateinit var server: MockWebServer
@@ -24,7 +28,10 @@ class YouTubeChannelResolverTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
-        client = YouTubeRssClient(feedBaseUrl = server.url("/feeds/videos.xml").toString())
+        client = YouTubeRssClient(
+            http = sharedHttp,
+            feedBaseUrl = server.url("/feeds/videos.xml").toString()
+        )
         // Handle resolution builds page URLs from this base, so tests stay local.
         resolver = YouTubeChannelResolver(client, pageBaseUrl = server.url("/").toString())
     }
