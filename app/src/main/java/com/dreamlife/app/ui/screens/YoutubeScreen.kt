@@ -40,6 +40,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,6 +63,9 @@ import com.dreamlife.app.ui.youtube.YouTubeError
 import com.dreamlife.app.ui.youtube.YouTubeViewModel
 import com.dreamlife.app.ui.youtube.YouTubeViewModelFactory
 import com.dreamlife.app.work.FeedRefreshScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -76,6 +80,7 @@ fun YoutubeScreen(
 ) {
     val context = LocalContext.current
     val zone = remember { ZoneId.systemDefault() }
+    val scope = rememberCoroutineScope()
     val factory = remember(channelsRepository, channelResolver) {
         YouTubeViewModelFactory(channelsRepository, channelResolver)
     }
@@ -92,6 +97,16 @@ fun YoutubeScreen(
 
     val channelsById = remember(channels) { channels.associateBy { it.channelId } }
 
+    // WorkManager.getInstance() does disk I/O on first use; enqueue off the main
+    // thread with the application context (not the Activity).
+    fun requestRefresh() {
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                FeedRefreshScheduler.enqueueNow(context.applicationContext)
+            }
+        }
+    }
+
     // The add runs in the ViewModel's scope (survives navigation); this collects the
     // result to close the dialog and trigger an immediate feed refresh. On failure
     // the dialog stays open with the input intact (error toast below).
@@ -100,7 +115,7 @@ fun YoutubeScreen(
             if (channel != null) {
                 addDialogOpen = false
                 channelInput = ""
-                FeedRefreshScheduler.enqueueNow(context)
+                requestRefresh()
                 viewModel.consumeAddedChannel()
             }
         }
@@ -143,7 +158,7 @@ fun YoutubeScreen(
                 title = { Text(stringResource(R.string.nav_youtube)) },
                 actions = {
                     IconButton(onClick = {
-                        FeedRefreshScheduler.enqueueNow(context)
+                        requestRefresh()
                         Toast.makeText(context, context.getString(R.string.refresh_started), Toast.LENGTH_SHORT).show()
                     }) {
                         Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.refresh_videos))

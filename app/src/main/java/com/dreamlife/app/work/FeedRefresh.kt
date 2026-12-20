@@ -13,8 +13,8 @@ import java.io.IOException
  * without a WorkManager runtime (instrumented test with a MockWebServer).
  *
  * Fetches every channel's feed, caches videos published within the last
- * [SEVEN_DAYS_MS], and prunes older cached videos. Per-channel failures don't
- * abort the whole refresh.
+ * [ChannelsRepository.RECENT_VIDEO_WINDOW_MS], and prunes older cached videos.
+ * Per-channel failures don't abort the whole refresh.
  *
  * @return true if any channel failed *transiently* (the worker maps this to
  * Result.retry()); permanent failures (dead channel, broken feed) are logged
@@ -24,21 +24,35 @@ object FeedRefresh {
 
     private const val TAG = "FeedRefresh"
 
-    const val SEVEN_DAYS_MS = 7L * 24 * 60 * 60 * 1000
-
     suspend fun refreshAll(
         repository: ChannelsRepository,
         client: YouTubeRssClient,
         now: Long = System.currentTimeMillis()
     ): Boolean {
-        val cutoff = now - SEVEN_DAYS_MS
+        val cutoff = now - ChannelsRepository.RECENT_VIDEO_WINDOW_MS
         val channels = repository.getAllChannelsSnapshot()
         var hadFailure = false
 
         for (channel in channels) {
+            // Imported rows are not validated; an unusable id would only fail
+            // inside the HTTP client, so skip it here as a permanent failure.
+            if (!YouTubeFeedParser.isValidChannelId(channel.channelId)) {
+                Log.w(TAG, "Skipping channel with invalid id ${channel.channelId}")
+                continue
+            }
             try {
                 val xml = client.fetchFeed(channel.channelId)
                 val feed = YouTubeFeedParser.parse(xml)
+                // Same cross-check as the resolver: never cache another channel's
+                // videos under this row (stale/renamed imported rows).
+                if (feed.channelId != channel.channelId) {
+                    Log.w(
+                        TAG,
+                        "Feed channel ${feed.channelId} does not match stored " +
+                            "${channel.channelId}; skipping"
+                    )
+                    continue
+                }
                 val videos = feed.entries
                     .filter { it.publishedAt >= cutoff }
                     .map {
@@ -75,14 +89,16 @@ object FeedRefresh {
     }
 
     /**
-     * True for failures worth retrying (network errors, 5xx, 408/429); false for
-     * permanent ones (other 4xx such as a deleted channel's 404, broken feeds).
+     * True only for failures worth retrying (network errors, 5xx, 408/429).
+     * Everything else — 4xx such as a deleted channel's 404, broken feeds,
+     * unexpected programming errors — is permanent: retrying it forever would
+     * burn battery and never let the worker settle.
      */
     private fun isTransient(e: Exception): Boolean = when (e) {
         is YouTubeRssClient.HttpStatusException ->
             e.code == 408 || e.code == 429 || e.code >= 500
         is FeedParseException -> false
         is IOException -> true
-        else -> true
+        else -> false
     }
 }

@@ -13,8 +13,9 @@ import java.util.concurrent.TimeUnit
 /** Schedules the periodic feed refresh and immediate one-off refreshes. */
 object FeedRefreshScheduler {
 
-    private const val PERIODIC_WORK_NAME = "feed_refresh_periodic"
-    private const val ONE_OFF_WORK_NAME = "feed_refresh_now"
+    /** Unique work names; public so tests can assert what got scheduled. */
+    const val PERIODIC_WORK_NAME = "feed_refresh_periodic"
+    const val ONE_OFF_WORK_NAME = "feed_refresh_now"
     private const val PERIOD_HOURS = 24L
 
     private val constraints = Constraints.Builder()

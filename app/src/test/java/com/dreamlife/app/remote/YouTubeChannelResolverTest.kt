@@ -145,6 +145,28 @@ class YouTubeChannelResolverTest {
     }
 
     @Test
+    fun resolve_youtuBeShortLinkRejectedWithoutFetching() = runBlocking {
+        // Short links never expose a channel id; fetching the page would be a
+        // pointless multi-MB request before failing anyway.
+        assertNull(resolver.resolve("https://youtu.be/abc12345678"))
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun resolve_schemeAndHostCaseInsensitive() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """<html><head><meta itemprop="channelId" content="$CHANNEL_ID"></head></html>"""
+            )
+        )
+        server.enqueue(MockResponse().setBody(feedXml()))
+
+        val resolved = resolver.resolve("HTTPS://WWW.YOUTUBE.COM/@somehandle")
+
+        assertEquals(CHANNEL_ID, resolved?.channelId)
+    }
+
+    @Test
     fun resolve_pageFetchFailsReturnsNull() = runBlocking {
         server.enqueue(MockResponse().setResponseCode(404))
 

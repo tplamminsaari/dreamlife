@@ -26,13 +26,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.util.UUID
 
 /** ViewModel behavior against a real (file-backed) Room database on the emulator. */
 @RunWith(AndroidJUnit4::class)
 class YouTubeViewModelTest {
 
     private companion object {
-        const val DB_NAME = "youtube-viewmodel-test.db"
         const val CHANNEL_ID = "UCtestchannel1234567890"
         const val DAY_MS = 24L * 60 * 60 * 1000
     }
@@ -45,10 +45,11 @@ class YouTubeViewModelTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        // The previous test's DB instance is deliberately left open (see tearDown);
-        // deleting the file here gives this test a fresh database.
-        context.deleteDatabase(DB_NAME)
-        db = Room.databaseBuilder(context, AppDatabase::class.java, DB_NAME).build()
+        // A unique file per test: the previous test's DB instance is deliberately
+        // left open (see tearDown), so a shared name would mean deleting a file
+        // that a live Room instance still holds.
+        val dbName = "youtube-vm-test-${UUID.randomUUID()}.db"
+        db = Room.databaseBuilder(context, AppDatabase::class.java, dbName).build()
         repository = ChannelsRepository(db)
         store = ViewModelStore()
     }
@@ -59,8 +60,8 @@ class YouTubeViewModelTest {
         // flow collection cleanup runs asynchronously on the query executor, and
         // closing the DB immediately after store.clear() races it
         // (IllegalStateException from removeObserver crashes the whole
-        // instrumentation process). The open instance is harmless: the next
-        // setUp() deletes the file and builds a fresh one.
+        // instrumentation process). The open instance is harmless: each test uses
+        // its own database file.
         store.clear()
     }
 
@@ -69,6 +70,16 @@ class YouTubeViewModelTest {
         val inputs = mutableListOf<String>()
         override suspend fun resolve(input: String): ResolvedChannel? {
             inputs += input
+            return result
+        }
+    }
+
+    /** Fake resolver that suspends before answering, to exercise in-flight guards. */
+    private class SlowResolver(private val result: ResolvedChannel?) : ChannelResolver {
+        val inputs = mutableListOf<String>()
+        override suspend fun resolve(input: String): ResolvedChannel? {
+            inputs += input
+            delay(300)
             return result
         }
     }
@@ -88,8 +99,7 @@ class YouTubeViewModelTest {
         videoId = videoId,
         title = "Video $videoId",
         thumbnailUrl = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg",
-        publishedAt = publishedAt,
-        watchUrl = "https://www.youtube.com/watch?v=$videoId"
+        publishedAt = publishedAt
     )
 
     @Test
@@ -157,6 +167,22 @@ class YouTubeViewModelTest {
         delay(200)
         assertTrue(resolver.inputs.isEmpty())
         assertNull(viewModel.error.value)
+        assertFalse(viewModel.addInFlight.value)
+    }
+
+    @Test
+    fun addChannel_secondSubmitWhileInFlightIsIgnored() = runBlocking {
+        // A restored dialog re-submitting must not resolve/store twice.
+        val resolver = SlowResolver(ResolvedChannel(CHANNEL_ID, "Test Channel", emptyList()))
+        val viewModel = viewModel(resolver)
+
+        viewModel.addChannel(CHANNEL_ID)
+        awaitUntil { viewModel.addInFlight.value }
+        viewModel.addChannel(CHANNEL_ID) // must be ignored while in flight
+
+        awaitUntil { viewModel.lastAddedChannel.value != null }
+        assertEquals(listOf(CHANNEL_ID), resolver.inputs)
+        assertEquals(1, repository.getAllChannelsSnapshot().size)
         assertFalse(viewModel.addInFlight.value)
     }
 

@@ -77,23 +77,12 @@ class YouTubeFeedParserTest {
         assertEquals("abc12345678", first.videoId)
         assertEquals("First Video", first.title)
         assertEquals("https://i.ytimg.com/vi/abc12345678/hqdefault.jpg", first.thumbnailUrl)
-        assertEquals("https://www.youtube.com/watch?v=abc12345678", first.watchUrl)
         assertEquals(Instant.parse("2025-06-10T12:00:00+00:00").toEpochMilli(), first.publishedAt)
 
         val second = feed.entries[1]
         assertEquals("def67890123", second.videoId)
         assertEquals("Second Video", second.title)
         assertEquals(Instant.parse("2025-06-01T08:30:00+00:00").toEpochMilli(), second.publishedAt)
-    }
-
-    @Test
-    fun parse_entryWithoutLinkFallsBackToWatchUrl() {
-        val xml = sampleFeed.replace(
-            """<link rel="alternate" href="https://www.youtube.com/watch?v=abc12345678"/>""",
-            ""
-        )
-        val feed = YouTubeFeedParser.parse(xml)
-        assertEquals("https://www.youtube.com/watch?v=abc12345678", feed.entries[0].watchUrl)
     }
 
     @Test

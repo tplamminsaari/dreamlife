@@ -2,6 +2,7 @@ package com.dreamlife.app.remote
 
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.SocketPolicy
@@ -14,6 +15,11 @@ import java.io.IOException
 
 class YouTubeRssClientTest {
 
+    private companion object {
+        /** Shared across tests so idle dispatcher threads do not linger per test. */
+        val sharedHttp: OkHttpClient = OkHttpClient()
+    }
+
     private lateinit var server: MockWebServer
     private lateinit var client: YouTubeRssClient
 
@@ -21,7 +27,10 @@ class YouTubeRssClientTest {
     fun setUp() {
         server = MockWebServer()
         server.start()
-        client = YouTubeRssClient(feedBaseUrl = server.url("/feeds/videos.xml").toString())
+        client = YouTubeRssClient(
+            http = sharedHttp,
+            feedBaseUrl = server.url("/feeds/videos.xml").toString()
+        )
     }
 
     @AfterEach

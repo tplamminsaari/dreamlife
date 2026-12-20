@@ -30,8 +30,7 @@ object YouTubeFeedParser {
         val videoId: String,
         val title: String,
         val thumbnailUrl: String,
-        val publishedAt: Long,
-        val watchUrl: String
+        val publishedAt: Long
     )
 
     data class Feed(
@@ -93,20 +92,7 @@ object YouTubeFeedParser {
         } ?: throw FeedParseException("Entry $videoId has no valid atom:published")
         val thumbnailUrl = entry.getElementsByTagNameNS(NS_MEDIA, "thumbnail")
             .item(0)?.attributes?.getNamedItem("url")?.nodeValue.orEmpty()
-        // Prefer the alternate link; fall back to the canonical watch URL.
-        val watchUrl = run {
-            val links = entry.getElementsByTagNameNS(NS_ATOM, "link")
-            var href: String? = null
-            for (i in 0 until links.length) {
-                val link = links.item(i) as Element
-                if (link.getAttribute("rel") == "alternate") {
-                    href = link.getAttribute("href")
-                    break
-                }
-            }
-            href?.takeIf { it.isNotEmpty() } ?: "https://www.youtube.com/watch?v=$videoId"
-        }
-        return FeedEntry(videoId, title, thumbnailUrl, publishedAt, watchUrl)
+        return FeedEntry(videoId, title, thumbnailUrl, publishedAt)
     }
 
     /**

@@ -4,6 +4,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.net.URI
+import java.net.URLEncoder
 
 /** A channel resolved from user input: its ID, title and recent feed entries. */
 data class ResolvedChannel(
@@ -25,8 +26,9 @@ interface ChannelResolver {
  * from the channel's public feed.
  *
  * All work runs on [Dispatchers.IO] — callers (e.g. a viewModelScope on Main) stay
- * responsive while feeds are fetched and parsed. [pageBaseUrl] is injectable so
- * tests can point handle resolution at a MockWebServer.
+ * responsive while feeds are fetched and parsed. [pageBaseUrl] is the base that
+ * channel-page URLs are rebuilt onto (youtube.com in production); tests override
+ * it to point at a MockWebServer so no test hits the real site.
  */
 class YouTubeChannelResolver(
     private val rssClient: YouTubeRssClient = YouTubeRssClient(),
@@ -36,9 +38,10 @@ class YouTubeChannelResolver(
     companion object {
         const val DEFAULT_PAGE_BASE_URL = "https://www.youtube.com"
 
-        /** Only these hosts are ever fetched when resolving a pasted URL. */
+        /** Only these hosts are ever fetched when resolving a pasted URL.
+         *  (youtu.be short links never expose a channel id, so they are useless here.) */
         private val ALLOWED_PAGE_HOSTS =
-            setOf("youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be")
+            setOf("youtube.com", "www.youtube.com", "m.youtube.com")
     }
 
     // Prefer the <meta itemprop="channelId"> tag: the first "channelId":"UC…"
@@ -95,20 +98,39 @@ class YouTubeChannelResolver(
     /**
      * Maps user input to a channel-page URL. Only YouTube hosts over https are
      * fetched — an arbitrary pasted URL must never turn the app into a fetcher
-     * for other origins (or plain-http endpoints).
+     * for other origins (or plain-http endpoints). The path is rebuilt onto
+     * [pageBaseUrl]: in production that is youtube.com itself (a no-op rewrite);
+     * in tests it points at a MockWebServer, so no test ever hits the real site.
      */
     private fun normalizeToUrl(input: String): String? {
         val trimmed = input.trim()
-        if (trimmed.startsWith("@")) return "${pageBaseUrl.trimEnd('/')}/$trimmed"
-        val withScheme = when {
-            trimmed.startsWith("https://") -> trimmed
-            trimmed.startsWith("http://") -> return null
-            trimmed.startsWith("youtube.com/") ||
-                trimmed.startsWith("www.youtube.com/") ||
-                trimmed.startsWith("m.youtube.com/") -> "https://$trimmed"
-            else -> return null
+        val path = if (trimmed.startsWith("@")) {
+            // Encode the handle name as a path segment (space -> %20, not +);
+            // the leading @ stays literal, as it does in real channel URLs.
+            val encoded = URLEncoder.encode(trimmed.substring(1), "UTF-8").replace("+", "%20")
+            "/@$encoded"
+        } else {
+            val withScheme = when {
+                trimmed.startsWith("https://", ignoreCase = true) -> trimmed
+                trimmed.startsWith("http://", ignoreCase = true) -> return null
+                else -> {
+                    val lower = trimmed.lowercase()
+                    if (lower.startsWith("youtube.com/") ||
+                        lower.startsWith("www.youtube.com/") ||
+                        lower.startsWith("m.youtube.com/")
+                    ) {
+                        "https://$trimmed"
+                    } else {
+                        return null
+                    }
+                }
+            }
+            val uri = runCatching { URI(withScheme) }.getOrNull() ?: return null
+            val scheme = uri.scheme?.lowercase() ?: return null
+            val host = uri.host?.lowercase() ?: return null
+            if (scheme != "https" || host !in ALLOWED_PAGE_HOSTS) return null
+            uri.rawPath?.takeIf { it.isNotEmpty() } ?: "/"
         }
-        val host = runCatching { URI(withScheme).host?.lowercase() }.getOrNull() ?: return null
-        return if (host in ALLOWED_PAGE_HOSTS) withScheme else null
+        return "${pageBaseUrl.trimEnd('/')}$path"
     }
 }

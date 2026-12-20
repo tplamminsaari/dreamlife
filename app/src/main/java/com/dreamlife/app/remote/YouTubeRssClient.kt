@@ -5,9 +5,11 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
+import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -43,7 +45,11 @@ class YouTubeRssClient(
 
     /** Fetches the raw Atom feed XML for [channelId]. Throws IOException on failure. */
     suspend fun fetchFeed(channelId: String): String {
-        val url = "$feedBaseUrl?channel_id=$channelId"
+        // Built via HttpUrl so an imported row with an unusual channelId cannot
+        // inject extra query parameters or break URL parsing.
+        val url = feedBaseUrl.toHttpUrl().newBuilder()
+            .addQueryParameter("channel_id", channelId)
+            .build()
         return await(http.newCall(Request.Builder().url(url).build()))
     }
 
@@ -62,6 +68,12 @@ class YouTubeRssClient(
                 override fun onResponse(call: Call, response: Response) {
                     response.use { res ->
                         try {
+                            // Status first: an error page is never read into memory,
+                            // and its status classifies the failure (4xx permanent).
+                            if (!res.isSuccessful) {
+                                if (cont.isActive) cont.resumeWithException(HttpStatusException(res.code))
+                                return@use
+                            }
                             val declaredSize = res.header("Content-Length")?.toLongOrNull()
                             if (declaredSize != null && declaredSize > MAX_RESPONSE_BYTES) {
                                 if (cont.isActive) {
@@ -71,16 +83,10 @@ class YouTubeRssClient(
                                 }
                                 return@use
                             }
-                            val body = res.body?.string().orEmpty()
-                            when {
-                                body.length > MAX_RESPONSE_BYTES ->
-                                    if (cont.isActive) {
-                                        cont.resumeWithException(IOException("Response too large"))
-                                    }
-                                !res.isSuccessful ->
-                                    if (cont.isActive) cont.resumeWithException(HttpStatusException(res.code))
-                                cont.isActive -> cont.resume(body)
-                            }
+                            // Bounded read: string() would buffer the whole body first,
+                            // and gzip/chunked responses bypass the Content-Length check.
+                            val body = readCapped(res)
+                            if (cont.isActive) cont.resume(body)
                         } catch (e: Throwable) {
                             // OkHttp only logs an exception thrown from onResponse (the
                             // callback is already marked signalled), so the continuation
@@ -94,6 +100,25 @@ class YouTubeRssClient(
                     }
                 }
             })
+        }
+    }
+
+    /** Reads the body at most [MAX_RESPONSE_BYTES] (post-gzip) bytes; throws if larger. */
+    private fun readCapped(res: Response): String {
+        val body = res.body ?: return ""
+        val charset = body.contentType()?.charset(Charsets.UTF_8) ?: Charsets.UTF_8
+        body.byteStream().use { input ->
+            val out = ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read == -1) break
+                total += read
+                if (total > MAX_RESPONSE_BYTES) throw IOException("Response too large")
+                out.write(buffer, 0, read)
+            }
+            return out.toString(charset.name())
         }
     }
 }

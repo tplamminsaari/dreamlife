@@ -10,6 +10,7 @@ import com.dreamlife.app.local.entity.YoutubeChannel
 import com.dreamlife.app.remote.YouTubeRssClient
 import com.dreamlife.app.repository.ChannelsRepository
 import kotlinx.coroutines.runBlocking
+import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -32,6 +33,9 @@ class FeedRefreshTest {
         const val CHANNEL_ID = "UCtestchannel1234567890"
         val NOW: Long = Instant.parse("2025-06-15T12:00:00Z").toEpochMilli()
         const val DAY_MS = 24L * 60 * 60 * 1000
+
+        /** Shared across tests so idle dispatcher threads do not linger per test. */
+        val sharedHttp: OkHttpClient = OkHttpClient()
     }
 
     private lateinit var db: AppDatabase
@@ -55,16 +59,19 @@ class FeedRefreshTest {
         db.close()
     }
 
-    private fun client() = YouTubeRssClient(feedBaseUrl = server.url("/feeds/videos.xml").toString())
+    private fun client() = YouTubeRssClient(
+        http = sharedHttp,
+        feedBaseUrl = server.url("/feeds/videos.xml").toString()
+    )
 
-    /** Sample feed with entries at [daysAgo] days before [NOW]. */
-    private fun feedXml(vararg entries: Pair<String, Long>): String {
+    /** Sample feed for [channelId] with entries at the given publish times. */
+    private fun feedXml(vararg entries: Pair<String, Long>, channelId: String = CHANNEL_ID): String {
         val entryXml = entries.joinToString("\n") { (videoId, publishedAt) ->
             """
   <entry>
     <id>yt:video:$videoId</id>
     <yt:videoId>$videoId</yt:videoId>
-    <yt:channelId>$CHANNEL_ID</yt:channelId>
+    <yt:channelId>$channelId</yt:channelId>
     <title>Video $videoId</title>
     <link rel="alternate" href="https://www.youtube.com/watch?v=$videoId"/>
     <published>${Instant.ofEpochMilli(publishedAt)}</published>
@@ -77,7 +84,7 @@ class FeedRefreshTest {
 <feed xmlns:yt="http://www.youtube.com/xml/schemas/2015"
       xmlns:media="http://search.yahoo.com/mrss/"
       xmlns="http://www.w3.org/2005/Atom">
-  <yt:channelId>$CHANNEL_ID</yt:channelId>
+  <yt:channelId>$channelId</yt:channelId>
   <title>Test Channel</title>
   <published>2020-01-01T00:00:00+00:00</published>
 $entryXml
@@ -161,5 +168,36 @@ $entryXml
 
         assertFalse(hadFailure)
         assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun refreshAll_invalidChannelIdSkippedWithoutFetch() = runBlocking {
+        // Imported rows are not validated; an unusable id must not reach the
+        // HTTP client (it would fail URL building) and must not retry forever.
+        repository.upsertChannel(
+            YoutubeChannel(id = "uuid-bad", channelId = "not a channel id", title = "Bad")
+        )
+
+        val hadFailure = FeedRefresh.refreshAll(repository, client(), NOW)
+
+        assertFalse(hadFailure)
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun refreshAll_feedChannelMismatchSkippedAsPermanent() = runBlocking {
+        // The feed belongs to a different channel than the stored row: caching
+        // its videos under this row would attribute another channel's videos.
+        seedChannel()
+        server.enqueue(
+            MockResponse().setBody(
+                feedXml("recent01" to NOW - 2 * DAY_MS, channelId = "UCsomeotherchannel123456")
+            )
+        )
+
+        val hadFailure = FeedRefresh.refreshAll(repository, client(), NOW)
+
+        assertFalse(hadFailure)
+        assertTrue(repository.getAllVideosSnapshot().isEmpty())
     }
 }
