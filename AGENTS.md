@@ -10,9 +10,8 @@ Project-specific instructions for AI agents working on dreamlife.
 
 ## Code review
 
-- After implementing a task, spawn the `reviewer` subagent (`config_name = "reviewer"`, defined in `.vibe/agents/reviewer.toml`, running on the `deepseek-v4-1-flash-1017` model) to review the branch changes. The reviewer is read-only; apply its findings yourself.
-- Run at most **3** review iterations (spawn reviewer, fix findings, re-review). If blocker or major findings remain after the 3rd iteration, stop and notify the user that the work is not ready.
-- The coder model for orchestrator sessions is chosen by the user per session; project config must not override it. The reviewer model setting is project-local only.
+- Review the branch changes before opening a pull request.
+- The coder model for orchestrator sessions is chosen by the user per session; project config must not override it.
 
 ## Project overview
 
