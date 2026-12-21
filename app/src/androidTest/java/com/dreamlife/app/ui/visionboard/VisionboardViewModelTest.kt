@@ -48,11 +48,13 @@ class VisionboardViewModelTest {
 
     @After
     fun tearDown() {
-        // Clears the ViewModelScope collectors before the database closes so a
-        // leaking collector cannot fail an unrelated test.
+        // Only cancel the scope — the DB is intentionally NOT closed here. Room's
+        // flow collection cleanup runs asynchronously on the query executor, and
+        // closing the DB immediately after store.clear() races it
+        // (IllegalStateException from removeObserver can crash the whole
+        // instrumentation process). The next setUp() deletes the file and builds
+        // a fresh instance; the open one is left unused.
         store.clear()
-        db.close()
-        context.deleteDatabase(DB_NAME)
     }
 
     /** Store-backed so [tearDown] can cancel the viewModelScope. */
