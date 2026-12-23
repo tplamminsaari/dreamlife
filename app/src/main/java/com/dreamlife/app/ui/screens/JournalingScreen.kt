@@ -129,6 +129,9 @@ fun JournalingScreen(
     var editingEntryId by rememberSaveable { mutableStateOf<String?>(null) }
     // Text the edited entry had when the editor opened; detects unchanged edits.
     var editingOriginalText by rememberSaveable { mutableStateOf("") }
+    // The day the editor writes to: the selected day for new entries in day mode
+    // (today in week mode), or the edited entry's own day. Shown as the header.
+    var editorDay by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     var saveRequested by rememberSaveable { mutableStateOf(false) }
     // Entry id pending delete confirmation; null = no dialog showing.
     var pendingDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -174,6 +177,7 @@ fun JournalingScreen(
                 editorText = ""
                 editingEntryId = null
                 editingOriginalText = ""
+                editorDay = null
                 jumpToEntry(entry)
                 viewModel.consumeSavedEntry()
             }
@@ -239,9 +243,18 @@ fun JournalingScreen(
             editorText = ""
             editingEntryId = null
             editingOriginalText = ""
+            editorDay = null
         } else {
             saveRequested = true
-            if (id == null) viewModel.saveEntry(editorText) else viewModel.updateEntry(id, editorText)
+            if (id == null) {
+                // New entries are dated to the day the editor was opened for (the
+                // selected day in day mode, today in week mode), not necessarily
+                // today — see JournalDates.createdAtForDay.
+                val day = editorDay ?: LocalDate.now(zone)
+                viewModel.saveEntry(editorText, JournalDates.createdAtForDay(day, zone))
+            } else {
+                viewModel.updateEntry(id, editorText)
+            }
         }
     }
 
@@ -312,6 +325,13 @@ fun JournalingScreen(
                     editorText = ""
                     editingEntryId = null
                     editingOriginalText = ""
+                    // Day mode writes to the day currently on screen; week mode has
+                    // no single selected day, so new entries there are dated today.
+                    editorDay = if (mode == JournalMode.DAY) {
+                        JournalDates.dayForPage(dayPagerState.currentPage)
+                    } else {
+                        LocalDate.now(zone)
+                    }
                     saveRequested = false
                     editorOpen = true
                 }) {
@@ -322,9 +342,8 @@ fun JournalingScreen(
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
             if (editorOpen) {
-                val editingEntry = entries.firstOrNull { it.id == editingEntryId }
                 JournalEditor(
-                    day = editingEntry?.let { JournalDates.dayOf(it, zone) } ?: LocalDate.now(zone),
+                    day = editorDay ?: LocalDate.now(zone),
                     text = editorText,
                     onTextChange = { editorText = it }
                 )
@@ -374,6 +393,7 @@ fun JournalingScreen(
                                 editingEntryId = entry.id
                                 editorText = entry.text
                                 editingOriginalText = entry.text
+                                editorDay = JournalDates.dayOf(entry, zone)
                                 saveRequested = false
                                 editorOpen = true
                             },

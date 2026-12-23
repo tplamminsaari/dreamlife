@@ -58,6 +58,18 @@ object JournalDates {
     fun pageForDay(day: LocalDate): Int =
         ChronoUnit.DAYS.between(FIRST_DAY, day).toInt().coerceIn(0, dayPageCount() - 1)
 
+    /**
+     * Timestamp for a new entry written to [day]: that day at the current time of
+     * day in [zone]. For today this is simply now; for other days it places the
+     * entry at the same wall-clock time on that day, so successive saves keep
+     * their creation order (newest first) within the day. [now] is injectable
+     * for tests.
+     */
+    fun createdAtForDay(day: LocalDate, zone: ZoneId, now: Instant = Instant.now()): Long {
+        val time = now.atZone(zone).toLocalTime()
+        return day.atTime(time).atZone(zone).toInstant().toEpochMilli()
+    }
+
     /** Week-mode pages: distinct week-start Mondays with entries, newest first. */
     fun weekPages(entries: List<JournalEntry>, zone: ZoneId): List<LocalDate> =
         entries.map { weekStart(dayOf(it, zone)) }.distinct().sortedDescending()
