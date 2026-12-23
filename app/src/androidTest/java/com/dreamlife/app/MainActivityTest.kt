@@ -25,6 +25,7 @@ import androidx.compose.ui.test.swipeRight
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dreamlife.app.local.AppDatabase
+import com.dreamlife.app.local.entity.BoardItem
 import com.dreamlife.app.local.entity.BoardItemType
 import com.dreamlife.app.local.entity.CachedVideo
 import com.dreamlife.app.local.entity.JournalEntry
@@ -187,6 +188,51 @@ class MainActivityTest {
         composeTestRule.onNode(hasText("Delete", substring = false)).performClick()
         composeTestRule.waitUntil(5_000) {
             composeTestRule.onAllNodesWithText("New idea").fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
+    fun visionboardArrangeMenu_changesStackingOrder() {
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        try {
+            // Two text items at distinct offsets so each is tappable without
+            // overlap; "bottom" starts below "top" in the stack.
+            runBlocking {
+                app.boardRepository.upsertItems(
+                    listOf(
+                        BoardItem(id = "bottom", type = BoardItemType.TEXT, text = "Bottom item", offsetX = -100f, zIndex = 1f),
+                        BoardItem(id = "top", type = BoardItemType.TEXT, text = "Top item", offsetX = 100f, zIndex = 2f)
+                    )
+                )
+            }
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Bottom item").fetchSemanticsNodes().isNotEmpty()
+            }
+            // No selection: no Arrange action.
+            composeTestRule.onNodeWithText("Arrange").assertDoesNotExist()
+
+            // Select the bottom item and bring it to front.
+            composeTestRule.onNodeWithText("Bottom item").performClick()
+            composeTestRule.onNodeWithText("Arrange").performClick()
+            composeTestRule.onNodeWithText("Bring to front").performClick()
+            composeTestRule.waitUntil(5_000) {
+                runBlocking(Dispatchers.IO) {
+                    val items = app.boardRepository.getAllItemsSnapshot()
+                    items.first { it.id == "bottom" }.zIndex > items.first { it.id == "top" }.zIndex
+                }
+            }
+
+            // And back down again (selection is kept after the first action).
+            composeTestRule.onNodeWithText("Arrange").performClick()
+            composeTestRule.onNodeWithText("Send to back").performClick()
+            composeTestRule.waitUntil(5_000) {
+                runBlocking(Dispatchers.IO) {
+                    val items = app.boardRepository.getAllItemsSnapshot()
+                    items.first { it.id == "bottom" }.zIndex < items.first { it.id == "top" }.zIndex
+                }
+            }
+        } finally {
+            runBlocking { app.boardRepository.deleteAllItems() }
         }
     }
 
