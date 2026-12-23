@@ -14,7 +14,7 @@ import kotlinx.coroutines.launch
 enum class JournalMode { DAY, WEEK }
 
 /** User-facing failure causes; the screen resolves them to string resources. */
-enum class JournalError { SAVE_FAILED, LOAD_FAILED }
+enum class JournalError { SAVE_FAILED, DELETE_FAILED, LOAD_FAILED }
 
 /**
  * State for the journaling view: the entry list, the day/week mode, and entry creation.
@@ -97,6 +97,47 @@ class JournalingViewModel(private val repository: JournalRepository) : ViewModel
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to save journal entry", e)
                 _error.value = JournalError.SAVE_FAILED
+            }
+        }
+    }
+
+    /**
+     * Updates an existing entry's text and publishes it on [lastSavedEntry], same
+     * as [saveEntry]: the screen closes the editor and jumps to the entry's page
+     * (a no-op jump for edits, since createdAt — and therefore the page — is
+     * unchanged). Blank text is rejected here, matching [saveEntry].
+     */
+    fun updateEntry(id: String, text: String) {
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            try {
+                val existing = repository.getEntryById(id) ?: return@launch
+                val updated = existing.copy(text = text.trim())
+                repository.updateEntry(updated)
+                _lastSavedEntry.value = updated
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to update journal entry", e)
+                _error.value = JournalError.SAVE_FAILED
+            }
+        }
+    }
+
+    /**
+     * Deletes an entry by id. The entries flow re-emits without the row; the
+     * screen derives its pager pages from that list, so a day that loses its
+     * last entry disappears as a page automatically. A missing id is a no-op.
+     */
+    fun deleteEntry(id: String) {
+        viewModelScope.launch {
+            try {
+                repository.deleteEntryById(id)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to delete journal entry", e)
+                _error.value = JournalError.DELETE_FAILED
             }
         }
     }

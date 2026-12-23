@@ -123,4 +123,83 @@ class JournalingViewModelTest {
         viewModel.setMode(JournalMode.DAY)
         assertEquals(JournalMode.DAY, viewModel.mode.value)
     }
+
+    @Test
+    fun updateEntry_trimsPersistsAndPublishesEntry() = runBlocking {
+        val original = JournalEntry(text = "Original text", createdAt = 1_000L)
+        repository.upsertEntry(original)
+        val viewModel = viewModel()
+        awaitUntil { viewModel.entries.value.size == 1 }
+
+        viewModel.updateEntry(original.id, "  Updated text  ")
+
+        awaitUntil { viewModel.lastSavedEntry.value != null }
+        assertEquals("Updated text", viewModel.lastSavedEntry.value!!.text)
+        assertEquals(original.id, viewModel.lastSavedEntry.value!!.id)
+        // createdAt is preserved — the entry stays on the same day page.
+        assertEquals(original.createdAt, viewModel.lastSavedEntry.value!!.createdAt)
+        awaitUntil {
+            repository.getAllEntriesSnapshot().any { it.id == original.id && it.text == "Updated text" }
+        }
+        awaitUntil { viewModel.entries.value.any { it.text == "Updated text" } }
+    }
+
+    @Test
+    fun updateEntry_blankTextDoesNothing() = runBlocking {
+        val original = JournalEntry(text = "Keep me", createdAt = 1_000L)
+        repository.upsertEntry(original)
+        val viewModel = viewModel()
+        awaitUntil { viewModel.entries.value.size == 1 }
+
+        viewModel.updateEntry(original.id, "   ")
+
+        val changed = withTimeoutOrNull(300) {
+            awaitUntil { viewModel.lastSavedEntry.value != null }
+        }
+        assertNull(changed)
+        assertEquals("Keep me", repository.getAllEntriesSnapshot().first().text)
+    }
+
+    @Test
+    fun updateEntry_unknownIdDoesNothing() = runBlocking {
+        val viewModel = viewModel()
+
+        viewModel.updateEntry("non-existent-id", "New text")
+
+        val changed = withTimeoutOrNull(300) {
+            awaitUntil { viewModel.lastSavedEntry.value != null }
+        }
+        assertNull(changed)
+        assertTrue(repository.getAllEntriesSnapshot().isEmpty())
+    }
+
+    @Test
+    fun deleteEntry_removesEntry() = runBlocking {
+        val entry = JournalEntry(text = "Delete me", createdAt = 1_000L)
+        repository.upsertEntry(entry)
+        val viewModel = viewModel()
+        awaitUntil { viewModel.entries.value.size == 1 }
+
+        viewModel.deleteEntry(entry.id)
+
+        awaitUntil { viewModel.entries.value.isEmpty() }
+        assertTrue(repository.getAllEntriesSnapshot().isEmpty())
+        assertNull(viewModel.error.value)
+    }
+
+    @Test
+    fun deleteEntry_unknownIdIsSafeNoOp() = runBlocking {
+        val entry = JournalEntry(text = "Stay", createdAt = 1_000L)
+        repository.upsertEntry(entry)
+        val viewModel = viewModel()
+        awaitUntil { viewModel.entries.value.size == 1 }
+
+        viewModel.deleteEntry("non-existent-id")
+
+        // Give the delete a chance to (incorrectly) fire, then verify nothing changed.
+        delay(300)
+        assertEquals(1, viewModel.entries.value.size)
+        assertEquals("Stay", repository.getAllEntriesSnapshot().first().text)
+        assertNull(viewModel.error.value)
+    }
 }

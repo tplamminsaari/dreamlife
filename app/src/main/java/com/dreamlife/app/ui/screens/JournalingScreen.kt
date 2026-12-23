@@ -4,6 +4,7 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -20,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.DatePicker
@@ -110,7 +112,11 @@ fun JournalingScreen(
     var pendingWeekTarget by rememberSaveable { mutableStateOf<LocalDate?>(null) }
     var editorOpen by rememberSaveable { mutableStateOf(false) }
     var editorText by rememberSaveable { mutableStateOf("") }
+    // Null = creating a new entry; non-null = editing the entry with this id.
+    var editingEntryId by rememberSaveable { mutableStateOf<String?>(null) }
     var saveRequested by rememberSaveable { mutableStateOf(false) }
+    // Entry id pending delete confirmation; null = no dialog showing.
+    var pendingDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
     var calendarOpen by rememberSaveable { mutableStateOf(false) }
     // Material3 pickers report UTC-midnight millis; default the selection to today
     // so OK always has a target instead of silently doing nothing.
@@ -151,6 +157,7 @@ fun JournalingScreen(
                 saveRequested = false
                 editorOpen = false
                 editorText = ""
+                editingEntryId = null
                 jumpToEntry(entry)
                 viewModel.consumeSavedEntry()
             }
@@ -162,6 +169,10 @@ fun JournalingScreen(
             JournalError.SAVE_FAILED -> {
                 Toast.makeText(context, context.getString(R.string.journal_save_failed), Toast.LENGTH_LONG).show()
                 saveRequested = false
+                viewModel.dismissError()
+            }
+            JournalError.DELETE_FAILED -> {
+                Toast.makeText(context, context.getString(R.string.journal_delete_failed), Toast.LENGTH_LONG).show()
                 viewModel.dismissError()
             }
             JournalError.LOAD_FAILED -> {
@@ -236,6 +247,7 @@ fun JournalingScreen(
         floatingActionButton = {
             FloatingActionButton(onClick = {
                 editorText = ""
+                editingEntryId = null
                 saveRequested = false
                 editorOpen = true
             }) {
@@ -281,7 +293,14 @@ fun JournalingScreen(
                         DayPage(
                             day = day,
                             dayEntries = JournalDates.entriesForDay(entries, day, zone),
-                            zone = zone
+                            zone = zone,
+                            onEntryClick = { entry ->
+                                editingEntryId = entry.id
+                                editorText = entry.text
+                                saveRequested = false
+                                editorOpen = true
+                            },
+                            onEntryDelete = { entry -> pendingDeleteId = entry.id }
                         )
                     }
                 }
@@ -314,9 +333,12 @@ fun JournalingScreen(
     }
 
     if (editorOpen) {
+        val editId = editingEntryId
         AlertDialog(
             onDismissRequest = { if (!saveRequested) editorOpen = false },
-            title = { Text(stringResource(R.string.new_entry)) },
+            title = {
+                Text(stringResource(if (editId == null) R.string.new_entry else R.string.edit_entry))
+            },
             text = {
                 OutlinedTextField(
                     value = editorText,
@@ -332,7 +354,11 @@ fun JournalingScreen(
                     enabled = editorText.isNotBlank() && !saveRequested,
                     onClick = {
                         saveRequested = true
-                        viewModel.saveEntry(editorText)
+                        if (editId == null) {
+                            viewModel.saveEntry(editorText)
+                        } else {
+                            viewModel.updateEntry(editId, editorText)
+                        }
                     }
                 ) {
                     Text(stringResource(R.string.save))
@@ -343,6 +369,28 @@ fun JournalingScreen(
                     enabled = !saveRequested,
                     onClick = { editorOpen = false }
                 ) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+
+    if (pendingDeleteId != null) {
+        val deleteId = pendingDeleteId
+        AlertDialog(
+            onDismissRequest = { pendingDeleteId = null },
+            title = { Text(stringResource(R.string.delete_entry_title)) },
+            text = { Text(stringResource(R.string.delete_entry_confirm)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDeleteId = null
+                    if (deleteId != null) viewModel.deleteEntry(deleteId)
+                }) {
+                    Text(stringResource(R.string.delete_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteId = null }) {
                     Text(stringResource(R.string.cancel))
                 }
             }
@@ -383,7 +431,13 @@ fun JournalingScreen(
 
 /** Day mode page: one day's entries as full-text cards, vertically scrollable. */
 @Composable
-private fun DayPage(day: LocalDate, dayEntries: List<JournalEntry>, zone: ZoneId) {
+private fun DayPage(
+    day: LocalDate,
+    dayEntries: List<JournalEntry>,
+    zone: ZoneId,
+    onEntryClick: (JournalEntry) -> Unit,
+    onEntryDelete: (JournalEntry) -> Unit
+) {
     val locale = LocalConfiguration.current.locales[0]
     val headerFormat = remember(locale) {
         DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale)
@@ -403,13 +457,28 @@ private fun DayPage(day: LocalDate, dayEntries: List<JournalEntry>, zone: ZoneId
         )
         Spacer(Modifier.height(12.dp))
         dayEntries.forEach { entry ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Card(
+                onClick = { onEntryClick(entry) },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            ) {
                 Column(Modifier.padding(16.dp)) {
-                    Text(
-                        text = JournalDates.timeOf(entry, zone).format(timeFormat),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = JournalDates.timeOf(entry, zone).format(timeFormat),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        IconButton(onClick = { onEntryDelete(entry) }) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = stringResource(R.string.delete_entry)
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(4.dp))
                     Text(text = entry.text, style = MaterialTheme.typography.bodyLarge)
                 }
