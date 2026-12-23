@@ -64,12 +64,14 @@
     <string name="new_entry">New entry</string>
     <string name="week_of">Week of %1$s</string>
     <string name="empty_journal">No entries yet. Tap + to write your first entry.</string>
-    <string name="no_entries_day">No entries on that day</string>
     <string name="no_entries_week">No entries that week</string>
+    <string name="empty_day">No entries on this day. Tap + to write one.</string>
     <string name="journal_save_failed">Could not save entry</string>
     <string name="journal_delete_failed">Could not delete entry</string>
     <string name="journal_load_failed">Could not load entries</string>
     <string name="edit_entry">Edit entry</string>
+    <string name="back">Back</string>
+    <string name="editor_hint">Write your thoughts…</string>
     <string name="delete_entry">Delete entry</string>
     <string name="delete_entry_title">Delete entry?</string>
     <string name="delete_entry_confirm">Delete this entry? This cannot be undone.</string>

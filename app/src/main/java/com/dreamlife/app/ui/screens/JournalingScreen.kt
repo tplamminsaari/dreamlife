@@ -1,29 +1,36 @@
 package com.dreamlife.app.ui.screens
 
 import android.widget.Toast
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -31,7 +38,6 @@ import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,6 +54,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -77,6 +84,7 @@ import java.time.format.FormatStyle
 
 const val JOURNAL_DAY_PAGER_TAG = "journal_day_pager"
 const val JOURNAL_WEEK_PAGER_TAG = "journal_week_pager"
+const val JOURNAL_EDITOR_TAG = "journal_editor"
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,13 +103,18 @@ fun JournalingScreen(
     val error by viewModel.error.collectAsState()
     val loadFailed by viewModel.loadFailed.collectAsState()
 
-    // Pages are derived from entries: days/weeks without entries are not pages, so
+    // Week pages are derived from entries: weeks without entries are not pages, so
     // swiping skips them naturally (CONCEPT: "goes to the previous/next week when
-    // there is an entry").
-    val dayPages = remember(entries, zone) { JournalDates.dayPages(entries, zone) }
+    // there is an entry"). Day pages are instead a continuous calendar (see
+    // JournalDates): every day is a page and empty days show an empty state.
     val weekPages = remember(entries, zone) { JournalDates.weekPages(entries, zone) }
 
-    val dayPagerState = rememberPagerState(pageCount = { dayPages.size })
+    // Absolute page↔day mapping: the initial page is today, and a page restored
+    // after process death still shows the same calendar day.
+    val dayPagerState = rememberPagerState(
+        initialPage = JournalDates.pageForDay(LocalDate.now(zone)),
+        pageCount = { JournalDates.dayPageCount() }
+    )
     val weekPagerState = rememberPagerState(pageCount = { weekPages.size })
     // Scrolls are launched in this scope, NOT awaited inside the LaunchedEffects
     // below: the pending targets are keys of those effects, so clearing a target
@@ -114,6 +127,8 @@ fun JournalingScreen(
     var editorText by rememberSaveable { mutableStateOf("") }
     // Null = creating a new entry; non-null = editing the entry with this id.
     var editingEntryId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Text the edited entry had when the editor opened; detects unchanged edits.
+    var editingOriginalText by rememberSaveable { mutableStateOf("") }
     var saveRequested by rememberSaveable { mutableStateOf(false) }
     // Entry id pending delete confirmation; null = no dialog showing.
     var pendingDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
@@ -158,6 +173,7 @@ fun JournalingScreen(
                 editorOpen = false
                 editorText = ""
                 editingEntryId = null
+                editingOriginalText = ""
                 jumpToEntry(entry)
                 viewModel.consumeSavedEntry()
             }
@@ -190,13 +206,10 @@ fun JournalingScreen(
     }
 
     fun jumpToDay(day: LocalDate) {
-        if (JournalDates.indexOfDay(dayPages, day) < 0) {
-            Toast.makeText(context, context.getString(R.string.no_entries_day), Toast.LENGTH_SHORT).show()
-        } else {
-            viewModel.setMode(JournalMode.DAY)
-            pendingWeekTarget = null
-            pendingDayTarget = day
-        }
+        // Every day is a valid page in day mode, so no entries-check is needed.
+        viewModel.setMode(JournalMode.DAY)
+        pendingWeekTarget = null
+        pendingDayTarget = day
     }
 
     fun jumpToWeek(date: LocalDate) {
@@ -209,9 +222,53 @@ fun JournalingScreen(
         }
     }
 
+    /**
+     * Exits the full-screen editor, auto-saving when there is something to persist.
+     * Changed non-blank text is saved through the ViewModel; the lastSavedEntry
+     * collector then closes the editor and jumps to the entry's day. Blank or
+     * unchanged text just closes: a blank new entry is abandoned, and a blanked
+     * existing entry keeps its original text. A failed save keeps the editor open
+     * via the SAVE_FAILED error path, so no draft is ever lost silently.
+     */
+    fun requestCloseEditor() {
+        if (saveRequested) return
+        val id = editingEntryId
+        val trimmed = editorText.trim()
+        if (trimmed.isEmpty() || (id != null && trimmed == editingOriginalText)) {
+            editorOpen = false
+            editorText = ""
+            editingEntryId = null
+            editingOriginalText = ""
+        } else {
+            saveRequested = true
+            if (id == null) viewModel.saveEntry(editorText) else viewModel.updateEntry(id, editorText)
+        }
+    }
+
     Scaffold(
         topBar = {
-            TopAppBar(
+            if (editorOpen) {
+                // Editor chrome: the back arrow auto-saves (see requestCloseEditor);
+                // the indicator shows while the write is in flight.
+                TopAppBar(
+                    title = {
+                        Text(stringResource(if (editingEntryId == null) R.string.new_entry else R.string.edit_entry))
+                    },
+                    navigationIcon = {
+                        IconButton(onClick = { requestCloseEditor() }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.back)
+                            )
+                        }
+                    },
+                    actions = {
+                        if (saveRequested) {
+                            CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                        }
+                    }
+                )
+            } else TopAppBar(
                 title = { Text(stringResource(R.string.nav_journaling)) },
                 actions = {
                     // Label shows the mode a tap switches TO; the toggle also maps the
@@ -219,10 +276,15 @@ fun JournalingScreen(
                     // zoom level) instead of resetting to the newest page.
                     TextButton(onClick = {
                         if (mode == JournalMode.DAY) {
-                            val currentDay = dayPages.getOrNull(dayPagerState.currentPage)
-                            viewModel.setMode(JournalMode.WEEK)
-                            pendingDayTarget = null
-                            if (currentDay != null) pendingWeekTarget = currentDay
+                            val currentDay = JournalDates.dayForPage(dayPagerState.currentPage)
+                            if (JournalDates.indexOfWeek(weekPages, currentDay) < 0) {
+                                // Week mode only has pages for weeks with entries.
+                                Toast.makeText(context, context.getString(R.string.no_entries_week), Toast.LENGTH_SHORT).show()
+                            } else {
+                                viewModel.setMode(JournalMode.WEEK)
+                                pendingDayTarget = null
+                                pendingWeekTarget = currentDay
+                            }
                         } else {
                             val currentWeek = weekPages.getOrNull(weekPagerState.currentPage)
                             viewModel.setMode(JournalMode.DAY)
@@ -245,18 +307,28 @@ fun JournalingScreen(
             )
         },
         floatingActionButton = {
-            FloatingActionButton(onClick = {
-                editorText = ""
-                editingEntryId = null
-                saveRequested = false
-                editorOpen = true
-            }) {
-                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.new_entry))
+            if (!editorOpen) {
+                FloatingActionButton(onClick = {
+                    editorText = ""
+                    editingEntryId = null
+                    editingOriginalText = ""
+                    saveRequested = false
+                    editorOpen = true
+                }) {
+                    Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.new_entry))
+                }
             }
         }
     ) { padding ->
         Box(Modifier.fillMaxSize().padding(padding)) {
-            when {
+            if (editorOpen) {
+                val editingEntry = entries.firstOrNull { it.id == editingEntryId }
+                JournalEditor(
+                    day = editingEntry?.let { JournalDates.dayOf(it, zone) } ?: LocalDate.now(zone),
+                    text = editorText,
+                    onTextChange = { editorText = it }
+                )
+            } else when {
                 loadFailed -> Text(
                     // A load failure must not masquerade as an empty journal.
                     text = stringResource(R.string.journal_load_failed),
@@ -264,7 +336,9 @@ fun JournalingScreen(
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center
                 )
-                entries.isEmpty() -> Text(
+                // Day mode always shows the pager (empty days have their own empty
+                // state); week mode has no pages at all when there are no entries.
+                mode == JournalMode.WEEK && weekPages.isEmpty() -> Text(
                     text = stringResource(R.string.empty_journal),
                     modifier = Modifier.align(Alignment.Center).padding(32.dp),
                     style = MaterialTheme.typography.titleMedium,
@@ -272,24 +346,26 @@ fun JournalingScreen(
                 )
                 else -> when (mode) {
                 JournalMode.DAY -> {
-                    // Resolves the pending target once the pages contain it; re-runs
-                    // when dayPages changes, so a just-saved entry's page is found as
-                    // soon as its Room emission lands. The target is cleared BEFORE
-                    // animating: a cancelled animation must not re-fire later.
-                    LaunchedEffect(pendingDayTarget, dayPages) {
+                    // Every day is a valid target, so the lookup never depends on the
+                    // entries emission. The target is cleared BEFORE scrolling: a
+                    // cancelled animation must not re-fire later. Short distances
+                    // animate; far jumps (calendar, save from a distant day) scroll
+                    // instantly instead of animating through thousands of pages.
+                    LaunchedEffect(pendingDayTarget) {
                         val target = pendingDayTarget ?: return@LaunchedEffect
-                        val index = JournalDates.indexOfDay(dayPages, target)
-                        if (index >= 0) {
-                            pendingDayTarget = null
-                            scope.launch { dayPagerState.animateScrollToPage(index) }
+                        pendingDayTarget = null
+                        val index = JournalDates.pageForDay(target)
+                        val distance = kotlin.math.abs(index - dayPagerState.currentPage)
+                        scope.launch {
+                            if (distance <= 2) dayPagerState.animateScrollToPage(index)
+                            else dayPagerState.scrollToPage(index)
                         }
                     }
                     HorizontalPager(
                         state = dayPagerState,
-                        key = { index -> dayPages.getOrNull(index) ?: index },
                         modifier = Modifier.fillMaxSize().testTag(JOURNAL_DAY_PAGER_TAG)
                     ) { page ->
-                        val day = dayPages.getOrNull(page) ?: return@HorizontalPager
+                        val day = JournalDates.dayForPage(page)
                         DayPage(
                             day = day,
                             dayEntries = JournalDates.entriesForDay(entries, day, zone),
@@ -297,6 +373,7 @@ fun JournalingScreen(
                             onEntryClick = { entry ->
                                 editingEntryId = entry.id
                                 editorText = entry.text
+                                editingOriginalText = entry.text
                                 saveRequested = false
                                 editorOpen = true
                             },
@@ -332,48 +409,8 @@ fun JournalingScreen(
     }
     }
 
-    if (editorOpen) {
-        val editId = editingEntryId
-        AlertDialog(
-            onDismissRequest = { if (!saveRequested) editorOpen = false },
-            title = {
-                Text(stringResource(if (editId == null) R.string.new_entry else R.string.edit_entry))
-            },
-            text = {
-                OutlinedTextField(
-                    value = editorText,
-                    onValueChange = { editorText = it },
-                    minLines = 3,
-                    maxLines = 6
-                )
-            },
-            confirmButton = {
-                TextButton(
-                    // Blank text is also rejected in the ViewModel; the disabled
-                    // state just makes it visible. saveRequested prevents double saves.
-                    enabled = editorText.isNotBlank() && !saveRequested,
-                    onClick = {
-                        saveRequested = true
-                        if (editId == null) {
-                            viewModel.saveEntry(editorText)
-                        } else {
-                            viewModel.updateEntry(editId, editorText)
-                        }
-                    }
-                ) {
-                    Text(stringResource(R.string.save))
-                }
-            },
-            dismissButton = {
-                TextButton(
-                    enabled = !saveRequested,
-                    onClick = { editorOpen = false }
-                ) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
-        )
-    }
+    // System back exits the editor the same way the top-bar arrow does.
+    BackHandler(enabled = editorOpen) { requestCloseEditor() }
 
     if (pendingDeleteId != null) {
         val deleteId = pendingDeleteId
@@ -429,6 +466,58 @@ fun JournalingScreen(
     }
 }
 
+/**
+ * Full-screen editor for new and existing entries. It replaces the pager content
+ * rather than opening a dialog; the top bar swaps to a back arrow that auto-saves
+ * on exit (see requestCloseEditor). The field grows with its text and the whole
+ * page scrolls, so long entries need no nested scrolling; imePadding keeps the
+ * text above the keyboard.
+ */
+@Composable
+private fun JournalEditor(day: LocalDate, text: String, onTextChange: (String) -> Unit) {
+    val locale = LocalConfiguration.current.locales[0]
+    val headerFormat = remember(locale) {
+        DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL).withLocale(locale)
+    }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .imePadding()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
+    ) {
+        Text(
+            text = day.format(headerFormat),
+            style = MaterialTheme.typography.headlineSmall
+        )
+        Spacer(Modifier.height(12.dp))
+        BasicTextField(
+            value = text,
+            onValueChange = onTextChange,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                color = MaterialTheme.colorScheme.onSurface
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minHeight = 240.dp)
+                .testTag(JOURNAL_EDITOR_TAG),
+            decorationBox = { inner ->
+                Box {
+                    if (text.isEmpty()) {
+                        Text(
+                            text = stringResource(R.string.editor_hint),
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    inner()
+                }
+            }
+        )
+    }
+}
+
 /** Day mode page: one day's entries as full-text cards, vertically scrollable. */
 @Composable
 private fun DayPage(
@@ -456,6 +545,13 @@ private fun DayPage(
             style = MaterialTheme.typography.headlineSmall
         )
         Spacer(Modifier.height(12.dp))
+        if (dayEntries.isEmpty()) {
+            Text(
+                text = stringResource(R.string.empty_day),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         dayEntries.forEach { entry ->
             Card(
                 onClick = { onEntryClick(entry) },
