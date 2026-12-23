@@ -9,7 +9,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 
-/** JVM tests for the pager page derivation — empty days/weeks must never become pages. */
+/** JVM tests for the journaling pager date math: continuous day pages, entry-derived week pages. */
 class JournalDatesTest {
 
     private val zone = ZoneOffset.UTC
@@ -32,16 +32,44 @@ class JournalDatesTest {
     }
 
     @Test
-    fun dayPagesAreDistinctAndNewestFirst() {
-        val entries = listOf(
-            entry("a", LocalDate.of(2025, 6, 16)),
-            entry("b", LocalDate.of(2025, 6, 18)),
-            entry("c", LocalDate.of(2025, 6, 16), hour = 18) // same day as "a"
-        )
+    fun dayPagesFormAContinuousCalendar() {
+        // Page 0 is the upper bound; each next page is one day EARLIER, so
+        // swiping left moves into the past.
+        assertEquals(JournalDates.FIRST_DAY, JournalDates.dayForPage(0))
+        assertEquals(JournalDates.FIRST_DAY.minusDays(1), JournalDates.dayForPage(1))
         assertEquals(
-            listOf(LocalDate.of(2025, 6, 18), LocalDate.of(2025, 6, 16)),
-            JournalDates.dayPages(entries, zone)
+            JournalDates.LAST_DAY,
+            JournalDates.dayForPage(JournalDates.dayPageCount() - 1)
         )
+    }
+
+    @Test
+    fun pageForDayRoundTripsWithDayForPage() {
+        val today = LocalDate.of(2026, 12, 23)
+        val page = JournalDates.pageForDay(today)
+        assertEquals(today, JournalDates.dayForPage(page))
+        assertEquals(0, JournalDates.pageForDay(JournalDates.FIRST_DAY))
+        assertEquals(JournalDates.dayPageCount() - 1, JournalDates.pageForDay(JournalDates.LAST_DAY))
+        // One page step == one day step, in both directions.
+        assertEquals(today.minusDays(1), JournalDates.dayForPage(page + 1))
+        assertEquals(today.plusDays(1), JournalDates.dayForPage(page - 1))
+    }
+
+    @Test
+    fun pageForDayClampsOutsideTheRange() {
+        assertEquals(0, JournalDates.pageForDay(JournalDates.FIRST_DAY.plusDays(1)))
+        assertEquals(
+            JournalDates.dayPageCount() - 1,
+            JournalDates.pageForDay(JournalDates.LAST_DAY.minusDays(1))
+        )
+    }
+
+    @Test
+    fun dayPageCountCoversTheWholeRange() {
+        val expected =
+            (java.time.temporal.ChronoUnit.DAYS.between(JournalDates.LAST_DAY, JournalDates.FIRST_DAY) + 1).toInt()
+        assertEquals(expected, JournalDates.dayPageCount())
+        assertTrue(JournalDates.dayPageCount() > 36_000) // ~100 years of days
     }
 
     @Test
@@ -104,19 +132,18 @@ class JournalDatesTest {
     }
 
     @Test
-    fun indexOfDayAndWeek() {
+    fun indexOfWeekResolvesOnlyWeeksWithPages() {
         val pages = listOf(LocalDate.of(2025, 6, 30), LocalDate.of(2025, 6, 16))
-        assertEquals(0, JournalDates.indexOfDay(pages, LocalDate.of(2025, 6, 30)))
-        assertEquals(1, JournalDates.indexOfDay(pages, LocalDate.of(2025, 6, 16)))
-        assertEquals(-1, JournalDates.indexOfDay(pages, LocalDate.of(2025, 6, 17)))
+        assertEquals(0, JournalDates.indexOfWeek(pages, LocalDate.of(2025, 6, 30)))
         // Any day inside a page's week resolves to that week's page.
         assertEquals(1, JournalDates.indexOfWeek(pages, LocalDate.of(2025, 6, 22)))
         assertEquals(-1, JournalDates.indexOfWeek(pages, LocalDate.of(2025, 6, 23)))
     }
 
     @Test
-    fun emptyEntriesProduceNoPages() {
-        assertTrue(JournalDates.dayPages(emptyList(), zone).isEmpty())
+    fun emptyEntriesProduceNoWeekPages() {
+        // Day mode no longer derives pages from entries (continuous calendar),
+        // so only week mode has the empty-derivation rule.
         assertTrue(JournalDates.weekPages(emptyList(), zone).isEmpty())
     }
 

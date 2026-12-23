@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.dreamlife.app.local.AppDatabase
@@ -82,7 +83,8 @@ class MainActivityTest {
         // The mode toggle lives in the journaling top app bar in every state, and
         // the empty state proves the content body rendered (@Before clears entries).
         composeTestRule.onNode(hasText("Week view", substring = false)).assertIsDisplayed()
-        composeTestRule.onNodeWithText("No entries yet. Tap + to write your first entry.")
+        // Day mode opens on today; with no entries the day page shows its empty state.
+        composeTestRule.onNodeWithText("No entries on this day. Tap + to write one.")
             .assertIsDisplayed()
     }
 
@@ -318,8 +320,8 @@ class MainActivityTest {
         val app = composeTestRule.activity.application as DreamlifeApplication
         try {
             composeTestRule.onNodeWithText("Journaling").performClick()
-            // Empty state before any entry exists.
-            composeTestRule.onNodeWithText("No entries yet. Tap + to write your first entry.")
+            // Empty state before any entry exists (day mode opens on today).
+            composeTestRule.onNodeWithText("No entries on this day. Tap + to write one.")
                 .assertIsDisplayed()
 
             // Create an entry via the FAB + full-screen editor; back auto-saves.
@@ -414,6 +416,41 @@ class MainActivityTest {
     }
 
     @Test
+    fun journalDaySwipe_emptyDayShowsEmptyState() {
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        val zone = java.time.ZoneId.systemDefault()
+        val today = java.time.LocalDate.now(zone)
+        try {
+            runBlocking {
+                app.journalRepository.upsertEntry(
+                    JournalEntry(text = "Today entry", createdAt = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli())
+                )
+            }
+            composeTestRule.onNodeWithText("Journaling").performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Today entry").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Swipe left to yesterday: no entries there, so the continuous calendar
+            // shows the empty-day state instead of refusing to move.
+            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeLeft() }
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("No entries on this day. Tap + to write one.")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onNodeWithText("Today entry").assertDoesNotExist()
+
+            // Swipe right back to today: the entry is there again.
+            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeRight() }
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Today entry").fetchSemanticsNodes().isNotEmpty()
+            }
+        } finally {
+            runBlocking { app.journalRepository.deleteAllEntries() }
+        }
+    }
+
+    @Test
     fun journalCalendar_opensDatePicker() {
         composeTestRule.onNodeWithText("Journaling").performClick()
         composeTestRule.onNodeWithContentDescription("Calendar").performClick()
@@ -426,30 +463,42 @@ class MainActivityTest {
     fun journalModeToggle_mapsCurrentPageToOtherMode() {
         val app = composeTestRule.activity.application as DreamlifeApplication
         val zone = java.time.ZoneId.systemDefault()
-        val thisMonday = JournalDates.weekStart(java.time.LocalDate.now(zone))
+        val today = java.time.LocalDate.now(zone)
         try {
-            // Two entries in different weeks: this week and two weeks ago.
-            val recent = thisMonday.plusDays(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
-            val old = thisMonday.minusWeeks(2).plusDays(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            // Same weekday this week and last week: two different weeks, and the
+            // old entry is exactly 7 day-pages away from today's page.
+            val recent = today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            val old = today.minusWeeks(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
             runBlocking {
                 app.journalRepository.upsertEntry(JournalEntry(text = "Recent entry", createdAt = recent))
                 app.journalRepository.upsertEntry(JournalEntry(text = "Old entry", createdAt = old))
             }
 
             composeTestRule.onNodeWithText("Journaling").performClick()
-            // Day mode starts on the newest day; swipe to the older day's page.
+            // Day mode opens on today.
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("Recent entry").fetchSemanticsNodes().isNotEmpty()
             }
-            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeLeft() }
+
+            // DAY -> WEEK maps the displayed day (today) to its week.
+            composeTestRule.onNode(hasText("Week view", substring = false)).performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Recent entry").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Week mode still skips empty weeks: one swipe left lands on last week.
+            composeTestRule.onNodeWithTag(JOURNAL_WEEK_PAGER_TAG).performTouchInput { swipeLeft() }
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("Old entry").fetchSemanticsNodes().isNotEmpty()
             }
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Recent entry").fetchSemanticsNodes().isEmpty()
+            }
 
-            // Toggling must map the displayed day to ITS week (a non-zero jump to
-            // the older week page), not reset to the newest week. The old page
-            // leaving composition proves the scroll animation actually landed.
-            composeTestRule.onNode(hasText("Week view", substring = false)).performClick()
+            // WEEK -> DAY must map the displayed week back to a day with entries in
+            // THAT week (a non-zero jump of 7 day-pages), not reset to the newest
+            // day — otherwise "Recent entry" (today) would be shown here.
+            composeTestRule.onNode(hasText("Day view", substring = false)).performClick()
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("Old entry").fetchSemanticsNodes().isNotEmpty()
             }
@@ -465,22 +514,24 @@ class MainActivityTest {
     fun journalSaveWhileBrowsing_jumpsToNewEntry() {
         val app = composeTestRule.activity.application as DreamlifeApplication
         val zone = java.time.ZoneId.systemDefault()
-        val thisMonday = JournalDates.weekStart(java.time.LocalDate.now(zone))
+        val today = java.time.LocalDate.now(zone)
         try {
-            // Two old entries on different days so the pager has pages to browse.
-            val old = thisMonday.minusWeeks(2).plusDays(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
-            val older = thisMonday.minusWeeks(3).plusDays(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            // Two old entries on the two days before today, so day mode (which
+            // opens on today) reaches them with one swipe each.
+            val old = today.minusDays(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            val older = today.minusDays(2).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
             runBlocking {
                 app.journalRepository.upsertEntry(JournalEntry(text = "Old entry", createdAt = old))
                 app.journalRepository.upsertEntry(JournalEntry(text = "Older entry", createdAt = older))
             }
 
             composeTestRule.onNodeWithText("Journaling").performClick()
+            // Browse back to the oldest day, then save a new entry (dated today):
+            // the jump to today's page is a non-zero scroll of two day-pages.
+            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeLeft() }
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("Old entry").fetchSemanticsNodes().isNotEmpty()
             }
-            // Browse to the oldest day, then save a new entry (today): the jump to
-            // today's freshly-inserted page is a non-zero scroll animation.
             composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeLeft() }
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("Older entry").fetchSemanticsNodes().isNotEmpty()
@@ -493,7 +544,7 @@ class MainActivityTest {
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("Brand new entry").fetchSemanticsNodes().isNotEmpty()
             }
-            // The old page leaving composition proves the scroll landed on today's
+            // The old pages leaving composition proves the scroll landed on today's
             // page instead of stalling mid-animation.
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("Older entry").fetchSemanticsNodes().isEmpty()
@@ -579,7 +630,7 @@ class MainActivityTest {
             composeTestRule.onNodeWithContentDescription("Back").performClick()
 
             composeTestRule.onNodeWithTag(JOURNAL_EDITOR_TAG).assertDoesNotExist()
-            composeTestRule.onNodeWithText("No entries yet. Tap + to write your first entry.")
+            composeTestRule.onNodeWithText("No entries on this day. Tap + to write one.")
                 .assertIsDisplayed()
             assertEquals(0, runBlocking(Dispatchers.IO) { app.journalRepository.getAllEntriesSnapshot().size })
         } finally {

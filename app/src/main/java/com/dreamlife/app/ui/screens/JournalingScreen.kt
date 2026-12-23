@@ -103,13 +103,18 @@ fun JournalingScreen(
     val error by viewModel.error.collectAsState()
     val loadFailed by viewModel.loadFailed.collectAsState()
 
-    // Pages are derived from entries: days/weeks without entries are not pages, so
+    // Week pages are derived from entries: weeks without entries are not pages, so
     // swiping skips them naturally (CONCEPT: "goes to the previous/next week when
-    // there is an entry").
-    val dayPages = remember(entries, zone) { JournalDates.dayPages(entries, zone) }
+    // there is an entry"). Day pages are instead a continuous calendar (see
+    // JournalDates): every day is a page and empty days show an empty state.
     val weekPages = remember(entries, zone) { JournalDates.weekPages(entries, zone) }
 
-    val dayPagerState = rememberPagerState(pageCount = { dayPages.size })
+    // Absolute page↔day mapping: the initial page is today, and a page restored
+    // after process death still shows the same calendar day.
+    val dayPagerState = rememberPagerState(
+        initialPage = JournalDates.pageForDay(LocalDate.now(zone)),
+        pageCount = { JournalDates.dayPageCount() }
+    )
     val weekPagerState = rememberPagerState(pageCount = { weekPages.size })
     // Scrolls are launched in this scope, NOT awaited inside the LaunchedEffects
     // below: the pending targets are keys of those effects, so clearing a target
@@ -201,13 +206,10 @@ fun JournalingScreen(
     }
 
     fun jumpToDay(day: LocalDate) {
-        if (JournalDates.indexOfDay(dayPages, day) < 0) {
-            Toast.makeText(context, context.getString(R.string.no_entries_day), Toast.LENGTH_SHORT).show()
-        } else {
-            viewModel.setMode(JournalMode.DAY)
-            pendingWeekTarget = null
-            pendingDayTarget = day
-        }
+        // Every day is a valid page in day mode, so no entries-check is needed.
+        viewModel.setMode(JournalMode.DAY)
+        pendingWeekTarget = null
+        pendingDayTarget = day
     }
 
     fun jumpToWeek(date: LocalDate) {
@@ -274,10 +276,15 @@ fun JournalingScreen(
                     // zoom level) instead of resetting to the newest page.
                     TextButton(onClick = {
                         if (mode == JournalMode.DAY) {
-                            val currentDay = dayPages.getOrNull(dayPagerState.currentPage)
-                            viewModel.setMode(JournalMode.WEEK)
-                            pendingDayTarget = null
-                            if (currentDay != null) pendingWeekTarget = currentDay
+                            val currentDay = JournalDates.dayForPage(dayPagerState.currentPage)
+                            if (JournalDates.indexOfWeek(weekPages, currentDay) < 0) {
+                                // Week mode only has pages for weeks with entries.
+                                Toast.makeText(context, context.getString(R.string.no_entries_week), Toast.LENGTH_SHORT).show()
+                            } else {
+                                viewModel.setMode(JournalMode.WEEK)
+                                pendingDayTarget = null
+                                pendingWeekTarget = currentDay
+                            }
                         } else {
                             val currentWeek = weekPages.getOrNull(weekPagerState.currentPage)
                             viewModel.setMode(JournalMode.DAY)
@@ -329,7 +336,9 @@ fun JournalingScreen(
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center
                 )
-                entries.isEmpty() -> Text(
+                // Day mode always shows the pager (empty days have their own empty
+                // state); week mode has no pages at all when there are no entries.
+                mode == JournalMode.WEEK && weekPages.isEmpty() -> Text(
                     text = stringResource(R.string.empty_journal),
                     modifier = Modifier.align(Alignment.Center).padding(32.dp),
                     style = MaterialTheme.typography.titleMedium,
@@ -337,24 +346,26 @@ fun JournalingScreen(
                 )
                 else -> when (mode) {
                 JournalMode.DAY -> {
-                    // Resolves the pending target once the pages contain it; re-runs
-                    // when dayPages changes, so a just-saved entry's page is found as
-                    // soon as its Room emission lands. The target is cleared BEFORE
-                    // animating: a cancelled animation must not re-fire later.
-                    LaunchedEffect(pendingDayTarget, dayPages) {
+                    // Every day is a valid target, so the lookup never depends on the
+                    // entries emission. The target is cleared BEFORE scrolling: a
+                    // cancelled animation must not re-fire later. Short distances
+                    // animate; far jumps (calendar, save from a distant day) scroll
+                    // instantly instead of animating through thousands of pages.
+                    LaunchedEffect(pendingDayTarget) {
                         val target = pendingDayTarget ?: return@LaunchedEffect
-                        val index = JournalDates.indexOfDay(dayPages, target)
-                        if (index >= 0) {
-                            pendingDayTarget = null
-                            scope.launch { dayPagerState.animateScrollToPage(index) }
+                        pendingDayTarget = null
+                        val index = JournalDates.pageForDay(target)
+                        val distance = kotlin.math.abs(index - dayPagerState.currentPage)
+                        scope.launch {
+                            if (distance <= 2) dayPagerState.animateScrollToPage(index)
+                            else dayPagerState.scrollToPage(index)
                         }
                     }
                     HorizontalPager(
                         state = dayPagerState,
-                        key = { index -> dayPages.getOrNull(index) ?: index },
                         modifier = Modifier.fillMaxSize().testTag(JOURNAL_DAY_PAGER_TAG)
                     ) { page ->
-                        val day = dayPages.getOrNull(page) ?: return@HorizontalPager
+                        val day = JournalDates.dayForPage(page)
                         DayPage(
                             day = day,
                             dayEntries = JournalDates.entriesForDay(entries, day, zone),
@@ -534,6 +545,13 @@ private fun DayPage(
             style = MaterialTheme.typography.headlineSmall
         )
         Spacer(Modifier.height(12.dp))
+        if (dayEntries.isEmpty()) {
+            Text(
+                text = stringResource(R.string.empty_day),
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         dayEntries.forEach { entry ->
             Card(
                 onClick = { onEntryClick(entry) },

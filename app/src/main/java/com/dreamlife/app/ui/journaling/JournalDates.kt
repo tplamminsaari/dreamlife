@@ -5,19 +5,21 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 
 /**
  * Pure date math for the journaling pagers, kept free of Android/Compose imports so it
  * is unit-testable on the JVM.
  *
- * Pager pages are DERIVED from the entries: only days (day mode) and weeks (week mode)
- * that actually contain entries become pages. Empty days and weeks simply do not exist
- * as pages, so swiping skips them naturally — this is what makes the CONCEPT's
- * "swiping goes to the previous/next week when there is an entry" work without any
- * special-case logic.
+ * Day-mode pages are a CONTINUOUS calendar (see [dayForPage]): every day is a page,
+ * whether it has entries or not, so swiping always moves exactly one day and empty
+ * days simply render an empty state. Week-mode pages are DERIVED from the entries:
+ * only weeks that contain entries become pages, so swiping skips empty weeks — this
+ * is what makes the CONCEPT's "swiping goes to the previous/next week when there is
+ * an entry" work without any special-case logic.
  *
- * Weeks start on Monday (ISO). All lists are sorted newest-first, matching the DAO's
- * ORDER BY createdAt DESC. Pure JVM math, same pattern as VisionboardMath and
+ * Weeks start on Monday (ISO). Entry lists are sorted newest-first, matching the
+ * DAO's ORDER BY createdAt DESC. Pure JVM math, same pattern as VisionboardMath and
  * BoardImageMath in the visionboard package.
  */
 object JournalDates {
@@ -34,9 +36,26 @@ object JournalDates {
     fun weekStart(day: LocalDate): LocalDate =
         day.minusDays((day.dayOfWeek.value - 1).toLong())
 
-    /** Day-mode pages: distinct days with entries, newest first. */
-    fun dayPages(entries: List<JournalEntry>, zone: ZoneId): List<LocalDate> =
-        entries.map { dayOf(it, zone) }.distinct().sortedDescending()
+    /**
+     * Day-mode page bounds. Page 0 is [FIRST_DAY] and each next page is one day
+     * EARLIER, so swiping left moves into the past (the same direction as the old
+     * newest-first cards) and swiping right into the future. The wide fixed range
+     * keeps the page↔day mapping absolute: a restored pager page always shows the
+     * same calendar day, across process death and midnight.
+     */
+    val FIRST_DAY: LocalDate = LocalDate.of(2100, 12, 31)
+    val LAST_DAY: LocalDate = LocalDate.of(2000, 1, 1)
+
+    /** Total number of day-mode pages. */
+    fun dayPageCount(): Int =
+        (ChronoUnit.DAYS.between(LAST_DAY, FIRST_DAY) + 1).toInt()
+
+    /** The calendar day shown on day-mode [page]. */
+    fun dayForPage(page: Int): LocalDate = FIRST_DAY.minusDays(page.toLong())
+
+    /** Day-mode page showing [day], clamped into the page range. */
+    fun pageForDay(day: LocalDate): Int =
+        ChronoUnit.DAYS.between(day, FIRST_DAY).toInt().coerceIn(0, dayPageCount() - 1)
 
     /** Week-mode pages: distinct week-start Mondays with entries, newest first. */
     fun weekPages(entries: List<JournalEntry>, zone: ZoneId): List<LocalDate> =
@@ -56,9 +75,6 @@ object JournalDates {
     /** The seven days of the week starting at [weekStartDay]. */
     fun daysOfWeek(weekStartDay: LocalDate): List<LocalDate> =
         (0L..6L).map { weekStartDay.plusDays(it) }
-
-    /** Page index of [day] in [dayPages], or -1 when that day has no entries. */
-    fun indexOfDay(dayPages: List<LocalDate>, day: LocalDate): Int = dayPages.indexOf(day)
 
     /** Page index of the week containing [date] in [weekPages], or -1 when empty. */
     fun indexOfWeek(weekPages: List<LocalDate>, date: LocalDate): Int =
