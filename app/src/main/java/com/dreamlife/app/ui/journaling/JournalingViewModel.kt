@@ -19,8 +19,8 @@ enum class JournalError { SAVE_FAILED, DELETE_FAILED, LOAD_FAILED }
 /**
  * State for the journaling view: the entry list, the day/week mode, and entry creation.
  *
- * Pager pages are derived from [entries] by JournalDates in the screen, so empty days
- * and weeks are skipped automatically. Entries arrive newest-first from the DAO.
+ * Week pager pages are derived from [entries] by JournalDates in the screen; day
+ * pages are a continuous calendar instead. Entries arrive newest-first from the DAO.
  *
  * Writes run in [viewModelScope], not the screen's composition scope, so a save
  * survives the user navigating away mid-write. The created entry is published on
@@ -84,11 +84,14 @@ class JournalingViewModel(private val repository: JournalRepository) : ViewModel
      * Saves a new entry and publishes it on [lastSavedEntry]. Blank text is rejected
      * here so the invariant does not depend on the caller. Failures set [error] and
      * leave the editor open (the screen only closes it on a saved entry).
+     *
+     * [createdAt] defaults to now; the screen passes JournalDates.createdAtForDay
+     * so entries can be written to the selected day, not only today.
      */
-    fun saveEntry(text: String) {
+    fun saveEntry(text: String, createdAt: Long = System.currentTimeMillis()) {
         if (text.isBlank()) return
         viewModelScope.launch {
-            val entry = JournalEntry(text = text.trim())
+            val entry = JournalEntry(text = text.trim(), createdAt = createdAt)
             try {
                 repository.upsertEntry(entry)
                 _lastSavedEntry.value = entry
@@ -125,9 +128,10 @@ class JournalingViewModel(private val repository: JournalRepository) : ViewModel
     }
 
     /**
-     * Deletes an entry by id. The entries flow re-emits without the row; the
-     * screen derives its pager pages from that list, so a day that loses its
-     * last entry disappears as a page automatically. A missing id is a no-op.
+     * Deletes an entry by id. The entries flow re-emits without the row and the
+     * screen re-derives its content from that list (week pages shrink; day pages
+     * are a continuous calendar and simply show one less entry). A missing id is
+     * a no-op.
      */
     fun deleteEntry(id: String) {
         viewModelScope.launch {

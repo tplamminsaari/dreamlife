@@ -73,6 +73,35 @@ class JournalDatesTest {
     }
 
     @Test
+    fun createdAtForDayUsesSelectedDayAtCurrentTimeOfDay() {
+        val now = LocalDateTime.of(2026, 12, 23, 15, 45).toInstant(ZoneOffset.UTC)
+        val target = LocalDate.of(2026, 12, 20) // three days earlier
+        val entry = JournalEntry(text = "x", createdAt = JournalDates.createdAtForDay(target, zone, now))
+        assertEquals(target, JournalDates.dayOf(entry, zone))
+        assertEquals(15, JournalDates.timeOf(entry, zone).hour)
+        assertEquals(45, JournalDates.timeOf(entry, zone).minute)
+    }
+
+    @Test
+    fun createdAtForTodayIsNow() {
+        val now = LocalDateTime.of(2026, 12, 23, 15, 45).toInstant(ZoneOffset.UTC)
+        val today = LocalDate.of(2026, 12, 23)
+        assertEquals(now.toEpochMilli(), JournalDates.createdAtForDay(today, zone, now))
+    }
+
+    @Test
+    fun createdAtForDayKeepsSaveOrderWithinTheDay() {
+        val day = LocalDate.of(2026, 12, 20)
+        val first = JournalDates.createdAtForDay(
+            day, zone, LocalDateTime.of(2026, 12, 23, 9, 0).toInstant(ZoneOffset.UTC)
+        )
+        val second = JournalDates.createdAtForDay(
+            day, zone, LocalDateTime.of(2026, 12, 23, 9, 5).toInstant(ZoneOffset.UTC)
+        )
+        assertTrue(second > first)
+    }
+
+    @Test
     fun weekPagesSkipEmptyWeeks() {
         // Entries in the weeks of Jun 16 and Jun 30 — the week of Jun 23 is empty and
         // must not become a page (this is what makes swiping skip empty weeks).

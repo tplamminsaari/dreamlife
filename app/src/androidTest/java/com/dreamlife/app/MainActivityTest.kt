@@ -511,23 +511,23 @@ class MainActivityTest {
     }
 
     @Test
-    fun journalSaveWhileBrowsing_jumpsToNewEntry() {
+    fun journalCreateEntry_onBrowsedDay_savesToThatDay() {
         val app = composeTestRule.activity.application as DreamlifeApplication
         val zone = java.time.ZoneId.systemDefault()
         val today = java.time.LocalDate.now(zone)
+        val browsedDay = today.minusDays(2)
         try {
-            // Two old entries on the two days before today, so day mode (which
-            // opens on today) reaches them with one swipe each.
+            // Entries on the two days before today, so day mode (which opens on
+            // today) reaches them with one swipe each.
             val old = today.minusDays(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
-            val older = today.minusDays(2).atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
+            val older = browsedDay.atTime(12, 0).atZone(zone).toInstant().toEpochMilli()
             runBlocking {
                 app.journalRepository.upsertEntry(JournalEntry(text = "Old entry", createdAt = old))
                 app.journalRepository.upsertEntry(JournalEntry(text = "Older entry", createdAt = older))
             }
 
             composeTestRule.onNodeWithText("Journaling").performClick()
-            // Browse back to the oldest day, then save a new entry (dated today):
-            // the jump to today's page is a non-zero scroll of two day-pages.
+            // Browse back to the oldest day (swipe right = past).
             composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeRight() }
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("Old entry").fetchSemanticsNodes().isNotEmpty()
@@ -537,21 +537,38 @@ class MainActivityTest {
                 composeTestRule.onAllNodesWithText("Older entry").fetchSemanticsNodes().isNotEmpty()
             }
 
+            // The FAB must write to the browsed day, not today.
             composeTestRule.onNodeWithContentDescription("New entry").performClick()
             composeTestRule.onNodeWithTag(JOURNAL_EDITOR_TAG).performTextInput("Brand new entry")
             composeTestRule.onNodeWithContentDescription("Back").performClick()
 
+            // The editor closes only after the save lands; then both of the
+            // browsed day's entries are visible — no jump back to today.
             composeTestRule.waitUntil(5_000) {
-                composeTestRule.onAllNodesWithText("Brand new entry").fetchSemanticsNodes().isNotEmpty()
+                composeTestRule.onAllNodesWithTag(JOURNAL_EDITOR_TAG).fetchSemanticsNodes().isEmpty()
             }
-            // The old pages leaving composition proves the scroll landed on today's
-            // page instead of stalling mid-animation.
+            composeTestRule.onNodeWithText("Brand new entry").assertIsDisplayed()
+            composeTestRule.onNodeWithText("Older entry").assertIsDisplayed()
+            // Persisted with a timestamp on the browsed day.
             composeTestRule.waitUntil(5_000) {
-                composeTestRule.onAllNodesWithText("Older entry").fetchSemanticsNodes().isEmpty()
+                runBlocking(Dispatchers.IO) {
+                    app.journalRepository.getAllEntriesSnapshot().any {
+                        it.text == "Brand new entry" && JournalDates.dayOf(it, zone) == browsedDay
+                    }
+                }
             }
+
+            // Swipe forward to today: the new entry is not there.
+            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeLeft() }
             composeTestRule.waitUntil(5_000) {
-                composeTestRule.onAllNodesWithText("Old entry").fetchSemanticsNodes().isEmpty()
+                composeTestRule.onAllNodesWithText("Old entry").fetchSemanticsNodes().isNotEmpty()
             }
+            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeLeft() }
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("No entries on this day. Tap + to write one.")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onNodeWithText("Brand new entry").assertDoesNotExist()
         } finally {
             runBlocking { app.journalRepository.deleteAllEntries() }
         }

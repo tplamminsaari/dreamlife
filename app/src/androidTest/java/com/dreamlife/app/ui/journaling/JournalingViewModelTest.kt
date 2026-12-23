@@ -202,4 +202,17 @@ class JournalingViewModelTest {
         assertEquals("Stay", repository.getAllEntriesSnapshot().first().text)
         assertNull(viewModel.error.value)
     }
+
+    @Test
+    fun saveEntry_withCreatedAt_usesProvidedTimestamp() = runBlocking {
+        val viewModel = viewModel()
+        val createdAt = 1_700_000_000_000L
+        viewModel.saveEntry("Backdated", createdAt)
+
+        awaitUntil { viewModel.lastSavedEntry.value != null }
+        assertEquals(createdAt, viewModel.lastSavedEntry.value!!.createdAt)
+        awaitUntil {
+            repository.getAllEntriesSnapshot().any { it.text == "Backdated" && it.createdAt == createdAt }
+        }
+    }
 }
