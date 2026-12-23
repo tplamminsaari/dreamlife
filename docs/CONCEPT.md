@@ -13,7 +13,7 @@ h2. Journaling
 
 Journaling is a view that show horizontally scrollable cards. Each card contains text the user has written. There is floting button the user can use to create new card.
 
-In day mode the app shows one calendar day per page: journal entries as full text where text content can be scrolled vertically, and an empty state for days without entries. User can swipe left and right to move to the previous/next day — every calendar day is reachable, not only days with entries. Each card has also date and time when it has been created.
+In day mode the app shows one calendar day per page: journal entries as full text where text content can be scrolled vertically, and an empty state for days without entries. User can swipe left to move forward to the next day and swipe right to go back to the previous day — every calendar day is reachable, not only days with entries. Each card has also date and time when it has been created.
 
 The week mode shows all cards from the week zoomed out so that they fit into screen. When user taps a card, it zooms in and shows the card in day-view. Swiping left and right in week view will change the week. If there are weeks when there are no entries, swiping the cards will go the previous or next week when there is an entry. So there are 1 to 7 cards visible in the view.
 

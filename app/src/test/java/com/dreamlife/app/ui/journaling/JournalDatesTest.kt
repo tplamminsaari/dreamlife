@@ -33,10 +33,10 @@ class JournalDatesTest {
 
     @Test
     fun dayPagesFormAContinuousCalendar() {
-        // Page 0 is the upper bound; each next page is one day EARLIER, so
-        // swiping left moves into the past.
+        // Page 0 is the lower bound; each next page is one day LATER, so
+        // swiping left moves forward in time.
         assertEquals(JournalDates.FIRST_DAY, JournalDates.dayForPage(0))
-        assertEquals(JournalDates.FIRST_DAY.minusDays(1), JournalDates.dayForPage(1))
+        assertEquals(JournalDates.FIRST_DAY.plusDays(1), JournalDates.dayForPage(1))
         assertEquals(
             JournalDates.LAST_DAY,
             JournalDates.dayForPage(JournalDates.dayPageCount() - 1)
@@ -51,23 +51,23 @@ class JournalDatesTest {
         assertEquals(0, JournalDates.pageForDay(JournalDates.FIRST_DAY))
         assertEquals(JournalDates.dayPageCount() - 1, JournalDates.pageForDay(JournalDates.LAST_DAY))
         // One page step == one day step, in both directions.
-        assertEquals(today.minusDays(1), JournalDates.dayForPage(page + 1))
-        assertEquals(today.plusDays(1), JournalDates.dayForPage(page - 1))
+        assertEquals(today.plusDays(1), JournalDates.dayForPage(page + 1))
+        assertEquals(today.minusDays(1), JournalDates.dayForPage(page - 1))
     }
 
     @Test
     fun pageForDayClampsOutsideTheRange() {
-        assertEquals(0, JournalDates.pageForDay(JournalDates.FIRST_DAY.plusDays(1)))
+        assertEquals(0, JournalDates.pageForDay(JournalDates.FIRST_DAY.minusDays(1)))
         assertEquals(
             JournalDates.dayPageCount() - 1,
-            JournalDates.pageForDay(JournalDates.LAST_DAY.minusDays(1))
+            JournalDates.pageForDay(JournalDates.LAST_DAY.plusDays(1))
         )
     }
 
     @Test
     fun dayPageCountCoversTheWholeRange() {
         val expected =
-            (java.time.temporal.ChronoUnit.DAYS.between(JournalDates.LAST_DAY, JournalDates.FIRST_DAY) + 1).toInt()
+            (java.time.temporal.ChronoUnit.DAYS.between(JournalDates.FIRST_DAY, JournalDates.LAST_DAY) + 1).toInt()
         assertEquals(expected, JournalDates.dayPageCount())
         assertTrue(JournalDates.dayPageCount() > 36_000) // ~100 years of days
     }

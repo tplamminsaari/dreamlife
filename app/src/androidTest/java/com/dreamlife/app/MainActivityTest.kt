@@ -401,11 +401,11 @@ class MainActivityTest {
             }
 
             composeTestRule.onNodeWithText("Journaling").performClick()
-            // Newest day first.
+            // Day mode opens on today; swiping right moves back to yesterday.
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("Today entry").fetchSemanticsNodes().isNotEmpty()
             }
-            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeLeft() }
+            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeRight() }
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("Yesterday entry").fetchSemanticsNodes().isNotEmpty()
             }
@@ -431,17 +431,17 @@ class MainActivityTest {
                 composeTestRule.onAllNodesWithText("Today entry").fetchSemanticsNodes().isNotEmpty()
             }
 
-            // Swipe left to yesterday: no entries there, so the continuous calendar
+            // Swipe right to yesterday: no entries there, so the continuous calendar
             // shows the empty-day state instead of refusing to move.
-            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeLeft() }
+            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeRight() }
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("No entries on this day. Tap + to write one.")
                     .fetchSemanticsNodes().isNotEmpty()
             }
             composeTestRule.onNodeWithText("Today entry").assertDoesNotExist()
 
-            // Swipe right back to today: the entry is there again.
-            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeRight() }
+            // Swipe left back to today: the entry is there again.
+            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeLeft() }
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("Today entry").fetchSemanticsNodes().isNotEmpty()
             }
@@ -528,11 +528,11 @@ class MainActivityTest {
             composeTestRule.onNodeWithText("Journaling").performClick()
             // Browse back to the oldest day, then save a new entry (dated today):
             // the jump to today's page is a non-zero scroll of two day-pages.
-            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeLeft() }
+            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeRight() }
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("Old entry").fetchSemanticsNodes().isNotEmpty()
             }
-            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeLeft() }
+            composeTestRule.onNodeWithTag(JOURNAL_DAY_PAGER_TAG).performTouchInput { swipeRight() }
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("Older entry").fetchSemanticsNodes().isNotEmpty()
             }

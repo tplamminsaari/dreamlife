@@ -38,24 +38,25 @@ object JournalDates {
 
     /**
      * Day-mode page bounds. Page 0 is [FIRST_DAY] and each next page is one day
-     * EARLIER, so swiping left moves into the past (the same direction as the old
-     * newest-first cards) and swiping right into the future. The wide fixed range
-     * keeps the page↔day mapping absolute: a restored pager page always shows the
-     * same calendar day, across process death and midnight.
+     * LATER, so swiping left moves forward in time and swiping right back into
+     * the past — the standard calendar mental model, with time flowing left to
+     * right (past on the left, future on the right). The wide fixed range keeps
+     * the page↔day mapping absolute: a restored pager page always shows the same
+     * calendar day, across process death and midnight.
      */
-    val FIRST_DAY: LocalDate = LocalDate.of(2100, 12, 31)
-    val LAST_DAY: LocalDate = LocalDate.of(2000, 1, 1)
+    val FIRST_DAY: LocalDate = LocalDate.of(2000, 1, 1)
+    val LAST_DAY: LocalDate = LocalDate.of(2100, 12, 31)
 
     /** Total number of day-mode pages. */
     fun dayPageCount(): Int =
-        (ChronoUnit.DAYS.between(LAST_DAY, FIRST_DAY) + 1).toInt()
+        (ChronoUnit.DAYS.between(FIRST_DAY, LAST_DAY) + 1).toInt()
 
     /** The calendar day shown on day-mode [page]. */
-    fun dayForPage(page: Int): LocalDate = FIRST_DAY.minusDays(page.toLong())
+    fun dayForPage(page: Int): LocalDate = FIRST_DAY.plusDays(page.toLong())
 
     /** Day-mode page showing [day], clamped into the page range. */
     fun pageForDay(day: LocalDate): Int =
-        ChronoUnit.DAYS.between(day, FIRST_DAY).toInt().coerceIn(0, dayPageCount() - 1)
+        ChronoUnit.DAYS.between(FIRST_DAY, day).toInt().coerceIn(0, dayPageCount() - 1)
 
     /** Week-mode pages: distinct week-start Mondays with entries, newest first. */
     fun weekPages(entries: List<JournalEntry>, zone: ZoneId): List<LocalDate> =
