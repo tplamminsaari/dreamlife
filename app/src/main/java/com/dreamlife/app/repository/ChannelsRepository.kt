@@ -16,6 +16,15 @@ import kotlinx.coroutines.flow.Flow
  */
 class ChannelsRepository(private val db: AppDatabase) {
 
+    companion object {
+        /**
+         * How long a cached video stays relevant ("videos from the past week",
+         * see docs/CONCEPT.md). Used by the feed refresh (write side) and the
+         * YouTube view (read side).
+         */
+        const val RECENT_VIDEO_WINDOW_MS = 7L * 24 * 60 * 60 * 1000
+    }
+
     private val channelDao get() = db.youtubeChannelDao()
     private val videoDao get() = db.cachedVideoDao()
 
