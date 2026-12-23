@@ -52,6 +52,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -177,6 +178,20 @@ fun VisionboardScreen(
             onBoardInteract = { appBarAutoHide.onInteract() },
             modifier = Modifier.fillMaxSize()
         )
+        // Onboarding hint while the board is empty. Plain Text without pointer
+        // input, so board gestures still reach the canvas underneath; kept in the
+        // screen (not the canvas) to leave the gesture wiring untouched.
+        if (itemsState.value.isEmpty()) {
+            Text(
+                text = stringResource(R.string.canvas_empty_hint),
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(32.dp),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
+            )
+        }
         AnimatedVisibility(
             visible = appBarVisible,
             modifier = Modifier
@@ -286,10 +301,11 @@ fun VisionboardScreen(
                         Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.recenter_board))
                     }
                     if (selectedId != null) {
-                        // Item-scoped z-order actions in a dropdown (same pattern as
-                        // the Add menu): text labels stay unambiguous where z-order
+                        // Item-scoped actions (size, z-order) in a dropdown (same
+                        // pattern as the Add menu): text labels stay unambiguous where
                         // icons would be cryptic, and one trigger keeps the bar from
-                        // overflowing on narrow screens.
+                        // overflowing on narrow screens. Larger/Smaller are the
+                        // discrete, accessible alternative to pinch-resizing.
                         Box {
                             TextButton(onClick = { arrangeMenuOpen = true }) {
                                 Text(stringResource(R.string.arrange_item))
@@ -298,6 +314,21 @@ fun VisionboardScreen(
                                 expanded = arrangeMenuOpen,
                                 onDismissRequest = { arrangeMenuOpen = false }
                             ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.larger_item)) },
+                                    onClick = {
+                                        arrangeMenuOpen = false
+                                        viewModel.enlargeSelected()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.smaller_item)) },
+                                    onClick = {
+                                        arrangeMenuOpen = false
+                                        viewModel.shrinkSelected()
+                                    }
+                                )
+                                HorizontalDivider()
                                 DropdownMenuItem(
                                     text = { Text(stringResource(R.string.bring_to_front)) },
                                     onClick = {

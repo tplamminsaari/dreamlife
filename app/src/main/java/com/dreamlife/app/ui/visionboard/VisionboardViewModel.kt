@@ -44,6 +44,9 @@ class VisionboardViewModel(
 
     companion object {
         private const val TAG = "VisionboardVM"
+
+        /** Factor for the Arrange menu's Larger/Smaller steps (shrink uses the reciprocal). */
+        private const val SCALE_STEP = 1.25f
     }
 
     private val _items = MutableStateFlow<List<BoardItem>>(emptyList())
@@ -271,6 +274,25 @@ class VisionboardViewModel(
         val current = editing[id] ?: _items.value.firstOrNull { it.id == id } ?: return
         val bottomZ = (_items.value.minOfOrNull { it.zIndex } ?: 0f) - 1f
         val updated = current.copy(zIndex = bottomZ)
+        editing[id] = updated
+        _items.value = _items.value.map { if (it.id == id) updated else it }
+        schedulePersist()
+    }
+
+    /** Scales the selected item up by [SCALE_STEP]; clamped to the item scale range. */
+    fun enlargeSelected() = scaleSelected(SCALE_STEP)
+
+    /** Scales the selected item down by [SCALE_STEP]; clamped to the item scale range. */
+    fun shrinkSelected() = scaleSelected(1f / SCALE_STEP)
+
+    /**
+     * Shared path for [enlargeSelected]/[shrinkSelected]: discrete alternative to
+     * pinch-resizing, with the same overlay + debounced persist and kept selection.
+     */
+    private fun scaleSelected(factor: Float) {
+        val id = _selectedId.value ?: return
+        val current = editing[id] ?: _items.value.firstOrNull { it.id == id } ?: return
+        val updated = current.copy(scale = VisionboardMath.clampItemScale(current.scale * factor))
         editing[id] = updated
         _items.value = _items.value.map { if (it.id == id) updated else it }
         schedulePersist()

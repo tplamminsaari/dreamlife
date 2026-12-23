@@ -383,4 +383,73 @@ class VisionboardViewModelTest {
         assertEquals(5f, repository.getItemById("s1")?.zIndex ?: -1f, 0.001f)
         assertEquals(5f, viewModel.items.value.first().zIndex, 0.001f)
     }
+
+    @Test
+    fun enlargeSelected_scalesUpByStepAndPersists() = runBlocking {
+        repository.upsertItem(BoardItem(id = "e1", type = BoardItemType.TEXT, text = "E", scale = 1f))
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.selectItem("e1")
+        viewModel.enlargeSelected()
+
+        assertEquals(1.25f, viewModel.items.value.first().scale, 0.001f)
+        awaitUntil { repository.getItemById("e1")?.scale == 1.25f }
+        assertEquals("e1", viewModel.selectedId.value)
+    }
+
+    @Test
+    fun shrinkSelected_scalesDownByStepAndPersists() = runBlocking {
+        repository.upsertItem(BoardItem(id = "s2", type = BoardItemType.TEXT, text = "S", scale = 2f))
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.selectItem("s2")
+        viewModel.shrinkSelected()
+
+        assertEquals(1.6f, viewModel.items.value.first().scale, 0.001f)
+        awaitUntil { repository.getItemById("s2")?.scale == 1.6f }
+    }
+
+    @Test
+    fun scaleActions_clampAtMinAndMax() = runBlocking {
+        repository.upsertItems(
+            listOf(
+                BoardItem(id = "max", type = BoardItemType.TEXT, text = "Max", scale = VisionboardMath.MAX_ITEM_SCALE),
+                BoardItem(id = "min", type = BoardItemType.TEXT, text = "Min", scale = VisionboardMath.MIN_ITEM_SCALE)
+            )
+        )
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.size == 2 }
+
+        viewModel.selectItem("max")
+        viewModel.enlargeSelected()
+        assertEquals(
+            VisionboardMath.MAX_ITEM_SCALE,
+            viewModel.items.value.first { it.id == "max" }.scale,
+            0.001f
+        )
+
+        viewModel.selectItem("min")
+        viewModel.shrinkSelected()
+        assertEquals(
+            VisionboardMath.MIN_ITEM_SCALE,
+            viewModel.items.value.first { it.id == "min" }.scale,
+            0.001f
+        )
+    }
+
+    @Test
+    fun scaleActions_withoutSelection_doNothing() = runBlocking {
+        repository.upsertItem(BoardItem(id = "n1", type = BoardItemType.TEXT, text = "N", scale = 2f))
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.enlargeSelected()
+        viewModel.shrinkSelected()
+
+        delay(200) // longer than the debounce: nothing may be written
+        assertEquals(2f, repository.getItemById("n1")?.scale ?: -1f, 0.001f)
+        assertEquals(2f, viewModel.items.value.first().scale, 0.001f)
+    }
 }

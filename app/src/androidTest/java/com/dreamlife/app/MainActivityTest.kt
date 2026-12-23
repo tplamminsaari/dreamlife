@@ -237,6 +237,63 @@ class MainActivityTest {
     }
 
     @Test
+    fun visionboardArrangeMenu_scalesSelectedItem() {
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        try {
+            runBlocking {
+                app.boardRepository.upsertItem(
+                    BoardItem(id = "scale", type = BoardItemType.TEXT, text = "Scale me", zIndex = 1f)
+                )
+            }
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Scale me").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onNodeWithText("Scale me").performClick()
+
+            composeTestRule.onNodeWithText("Arrange").performClick()
+            composeTestRule.onNodeWithText("Larger").performClick()
+            composeTestRule.waitUntil(5_000) {
+                runBlocking(Dispatchers.IO) {
+                    val scale = app.boardRepository.getItemById("scale")?.scale ?: 0f
+                    kotlin.math.abs(scale - 1.25f) < 0.001f
+                }
+            }
+
+            // Selection is kept, so Smaller steps back down from the same item.
+            composeTestRule.onNodeWithText("Arrange").performClick()
+            composeTestRule.onNodeWithText("Smaller").performClick()
+            composeTestRule.waitUntil(5_000) {
+                runBlocking(Dispatchers.IO) {
+                    val scale = app.boardRepository.getItemById("scale")?.scale ?: 0f
+                    kotlin.math.abs(scale - 1f) < 0.001f
+                }
+            }
+        } finally {
+            runBlocking { app.boardRepository.deleteAllItems() }
+        }
+    }
+
+    @Test
+    fun visionboardEmptyCanvas_showsGestureHintUntilFirstItem() {
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        try {
+            // @Before cleared all items, so the hint is visible on the empty board.
+            composeTestRule.onNode(hasText("pinch an item to resize", substring = true))
+                .assertIsDisplayed()
+
+            composeTestRule.onNodeWithContentDescription("Add item").performClick()
+            composeTestRule.onNode(hasText("Text", substring = false)).performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("New idea").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onNode(hasText("pinch an item to resize", substring = true))
+                .assertDoesNotExist()
+        } finally {
+            runBlocking { app.boardRepository.deleteAllItems() }
+        }
+    }
+
+    @Test
     fun pinTextElement_persistsToDatabase() {
         // Opens a second Room instance on the app's database file for one-shot reads.
         // One-shot queries always see the current file state, so no invalidation
