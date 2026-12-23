@@ -109,6 +109,7 @@ fun VisionboardScreen(
     val error by viewModel.error.collectAsState()
     var pendingDelete by rememberSaveable { mutableStateOf(false) }
     var addMenuOpen by rememberSaveable { mutableStateOf(false) }
+    var arrangeMenuOpen by rememberSaveable { mutableStateOf(false) }
     var editDialogOpen by rememberSaveable { mutableStateOf(false) }
     var editText by rememberSaveable { mutableStateOf("") }
 
@@ -285,6 +286,34 @@ fun VisionboardScreen(
                         Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.recenter_board))
                     }
                     if (selectedId != null) {
+                        // Item-scoped z-order actions in a dropdown (same pattern as
+                        // the Add menu): text labels stay unambiguous where z-order
+                        // icons would be cryptic, and one trigger keeps the bar from
+                        // overflowing on narrow screens.
+                        Box {
+                            TextButton(onClick = { arrangeMenuOpen = true }) {
+                                Text(stringResource(R.string.arrange_item))
+                            }
+                            DropdownMenu(
+                                expanded = arrangeMenuOpen,
+                                onDismissRequest = { arrangeMenuOpen = false }
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.bring_to_front)) },
+                                    onClick = {
+                                        arrangeMenuOpen = false
+                                        viewModel.bringSelectedToFront()
+                                    }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.send_to_back)) },
+                                    onClick = {
+                                        arrangeMenuOpen = false
+                                        viewModel.sendSelectedToBack()
+                                    }
+                                )
+                            }
+                        }
                         IconButton(onClick = { pendingDelete = true }) {
                             Icon(
                                 Icons.Filled.Delete,
@@ -319,10 +348,13 @@ fun VisionboardScreen(
         )
     }
 
-    // Selection is not saved across process death, so a restored editDialogOpen=true
-    // with no selected item must not leak the stale flag/text into the next edit.
+    // Selection is not saved across process death, so restored open flags with no
+    // selected item must not leak stale state into the next selection/edit.
     LaunchedEffect(selectedItem) {
-        if (selectedItem == null) editDialogOpen = false
+        if (selectedItem == null) {
+            editDialogOpen = false
+            arrangeMenuOpen = false
+        }
     }
 
     val item = selectedItem

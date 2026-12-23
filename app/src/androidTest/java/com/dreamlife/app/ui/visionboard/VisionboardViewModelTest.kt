@@ -328,4 +328,59 @@ class VisionboardViewModelTest {
         viewModel.onItemTransform("r1", Offset.Zero, zoom = 1f, rotation = -20f, density = 1f)
         assertEquals(350f, viewModel.items.value.first { it.id == "r1" }.rotation, 0.001f)
     }
+
+    @Test
+    fun bringSelectedToFront_raisesAboveAllAndPersists() = runBlocking {
+        repository.upsertItems(
+            listOf(
+                BoardItem(id = "low", type = BoardItemType.TEXT, text = "Low", zIndex = 1f),
+                BoardItem(id = "high", type = BoardItemType.TEXT, text = "High", zIndex = 2f)
+            )
+        )
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.size == 2 }
+
+        viewModel.selectItem("low")
+        viewModel.bringSelectedToFront()
+
+        // In-memory immediately, Room after the debounce; the other item is untouched.
+        assertEquals(3f, viewModel.items.value.first { it.id == "low" }.zIndex, 0.001f)
+        awaitUntil { repository.getItemById("low")?.zIndex == 3f }
+        assertEquals(2f, repository.getItemById("high")?.zIndex ?: -1f, 0.001f)
+        // Selection is kept so the action can be repeated or reversed.
+        assertEquals("low", viewModel.selectedId.value)
+    }
+
+    @Test
+    fun sendSelectedToBack_lowersBelowAllAndPersists() = runBlocking {
+        repository.upsertItems(
+            listOf(
+                BoardItem(id = "low", type = BoardItemType.TEXT, text = "Low", zIndex = 1f),
+                BoardItem(id = "high", type = BoardItemType.TEXT, text = "High", zIndex = 2f)
+            )
+        )
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.size == 2 }
+
+        viewModel.selectItem("high")
+        viewModel.sendSelectedToBack()
+
+        assertEquals(0f, viewModel.items.value.first { it.id == "high" }.zIndex, 0.001f)
+        awaitUntil { repository.getItemById("high")?.zIndex == 0f }
+        assertEquals(1f, repository.getItemById("low")?.zIndex ?: -1f, 0.001f)
+    }
+
+    @Test
+    fun zOrderActions_withoutSelection_doNothing() = runBlocking {
+        repository.upsertItem(BoardItem(id = "s1", type = BoardItemType.TEXT, text = "S", zIndex = 5f))
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.bringSelectedToFront()
+        viewModel.sendSelectedToBack()
+
+        delay(200) // longer than the debounce: nothing may be written
+        assertEquals(5f, repository.getItemById("s1")?.zIndex ?: -1f, 0.001f)
+        assertEquals(5f, viewModel.items.value.first().zIndex, 0.001f)
+    }
 }

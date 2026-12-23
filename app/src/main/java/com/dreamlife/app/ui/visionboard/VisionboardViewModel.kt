@@ -247,4 +247,32 @@ class VisionboardViewModel(
             }
         }
     }
+
+    /**
+     * Moves the selected item above all others. [localTopZ] guards against two rapid
+     * raises colliding before the Room emission lands (same reason as in [addItem]).
+     * Persisted via the debounced flush like transforms; selection is kept so the
+     * action can be repeated or reversed.
+     */
+    fun bringSelectedToFront() {
+        val id = _selectedId.value ?: return
+        val current = editing[id] ?: _items.value.firstOrNull { it.id == id } ?: return
+        val topZ = maxOf(localTopZ, _items.value.maxOfOrNull { it.zIndex } ?: 0f) + 1f
+        localTopZ = topZ
+        val updated = current.copy(zIndex = topZ)
+        editing[id] = updated
+        _items.value = _items.value.map { if (it.id == id) updated else it }
+        schedulePersist()
+    }
+
+    /** Moves the selected item below all others; see [bringSelectedToFront]. */
+    fun sendSelectedToBack() {
+        val id = _selectedId.value ?: return
+        val current = editing[id] ?: _items.value.firstOrNull { it.id == id } ?: return
+        val bottomZ = (_items.value.minOfOrNull { it.zIndex } ?: 0f) - 1f
+        val updated = current.copy(zIndex = bottomZ)
+        editing[id] = updated
+        _items.value = _items.value.map { if (it.id == id) updated else it }
+        schedulePersist()
+    }
 }
