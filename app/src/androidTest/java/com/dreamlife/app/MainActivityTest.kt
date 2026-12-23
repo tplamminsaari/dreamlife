@@ -3,12 +3,14 @@ package com.dreamlife.app
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -28,6 +30,7 @@ import com.dreamlife.app.local.entity.JournalEntry
 import com.dreamlife.app.local.entity.YoutubeChannel
 import com.dreamlife.app.ui.journaling.JournalDates
 import com.dreamlife.app.ui.screens.JOURNAL_DAY_PAGER_TAG
+import com.dreamlife.app.ui.screens.JOURNAL_EDITOR_TAG
 import com.dreamlife.app.ui.screens.JOURNAL_WEEK_PAGER_TAG
 import com.dreamlife.app.ui.visionboard.VISIONBOARD_CANVAS_TAG
 import kotlinx.coroutines.Dispatchers
@@ -319,10 +322,10 @@ class MainActivityTest {
             composeTestRule.onNodeWithText("No entries yet. Tap + to write your first entry.")
                 .assertIsDisplayed()
 
-            // Create an entry via the FAB + editor dialog.
+            // Create an entry via the FAB + full-screen editor; back auto-saves.
             composeTestRule.onNodeWithContentDescription("New entry").performClick()
-            composeTestRule.onNode(hasSetTextAction()).performTextInput("Dear diary")
-            composeTestRule.onNode(hasText("Save", substring = false)).performClick()
+            composeTestRule.onNodeWithTag(JOURNAL_EDITOR_TAG).performTextInput("Dear diary")
+            composeTestRule.onNodeWithContentDescription("Back").performClick()
 
             // Day mode shows the new entry's card.
             composeTestRule.waitUntil(5_000) {
@@ -484,8 +487,8 @@ class MainActivityTest {
             }
 
             composeTestRule.onNodeWithContentDescription("New entry").performClick()
-            composeTestRule.onNode(hasSetTextAction()).performTextInput("Brand new entry")
-            composeTestRule.onNode(hasText("Save", substring = false)).performClick()
+            composeTestRule.onNodeWithTag(JOURNAL_EDITOR_TAG).performTextInput("Brand new entry")
+            composeTestRule.onNodeWithContentDescription("Back").performClick()
 
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("Brand new entry").fetchSemanticsNodes().isNotEmpty()
@@ -497,6 +500,114 @@ class MainActivityTest {
             }
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("Old entry").fetchSemanticsNodes().isEmpty()
+            }
+        } finally {
+            runBlocking { app.journalRepository.deleteAllEntries() }
+        }
+    }
+
+    @Test
+    fun journalEditEntry_tapCardAutosavesOnBack() {
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        try {
+            runBlocking {
+                app.journalRepository.upsertEntry(JournalEntry(text = "Original text"))
+            }
+            composeTestRule.onNodeWithText("Journaling").performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Original text").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Tap the card: the full-screen editor opens pre-filled.
+            composeTestRule.onNodeWithText("Original text").performClick()
+            composeTestRule.onNodeWithTag(JOURNAL_EDITOR_TAG).assertTextEquals("Original text")
+
+            composeTestRule.onNodeWithTag(JOURNAL_EDITOR_TAG).performTextClearance()
+            composeTestRule.onNodeWithTag(JOURNAL_EDITOR_TAG).performTextInput("Updated text")
+            composeTestRule.onNodeWithContentDescription("Back").performClick()
+
+            // The editor closes only after the save lands (lastSavedEntry collector),
+            // so its disappearance proves the write completed and the day page is back.
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithTag(JOURNAL_EDITOR_TAG).fetchSemanticsNodes().isEmpty()
+            }
+            composeTestRule.onNodeWithText("Updated text").assertIsDisplayed()
+            composeTestRule.waitUntil(5_000) {
+                runBlocking(Dispatchers.IO) {
+                    app.journalRepository.getAllEntriesSnapshot().any { it.text == "Updated text" }
+                }
+            }
+        } finally {
+            runBlocking { app.journalRepository.deleteAllEntries() }
+        }
+    }
+
+    @Test
+    fun journalEditEntry_unchangedBackKeepsSingleEntry() {
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        try {
+            runBlocking {
+                app.journalRepository.upsertEntry(JournalEntry(text = "Stay as is"))
+            }
+            composeTestRule.onNodeWithText("Journaling").performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Stay as is").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // Open the editor and leave without changing anything: no new entry,
+            // no overwrite, just back to the day page.
+            composeTestRule.onNodeWithText("Stay as is").performClick()
+            composeTestRule.onNodeWithTag(JOURNAL_EDITOR_TAG).assertTextEquals("Stay as is")
+            composeTestRule.onNodeWithContentDescription("Back").performClick()
+
+            composeTestRule.onNodeWithTag(JOURNAL_EDITOR_TAG).assertDoesNotExist()
+            composeTestRule.onNodeWithText("Stay as is").assertIsDisplayed()
+            assertEquals(1, runBlocking(Dispatchers.IO) { app.journalRepository.getAllEntriesSnapshot().size })
+        } finally {
+            runBlocking { app.journalRepository.deleteAllEntries() }
+        }
+    }
+
+    @Test
+    fun journalCreateEntry_blankBackCreatesNothing() {
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        try {
+            composeTestRule.onNodeWithText("Journaling").performClick()
+            composeTestRule.onNodeWithContentDescription("New entry").performClick()
+            // Whitespace-only text counts as blank: back abandons the new entry.
+            composeTestRule.onNodeWithTag(JOURNAL_EDITOR_TAG).performTextInput("   ")
+            composeTestRule.onNodeWithContentDescription("Back").performClick()
+
+            composeTestRule.onNodeWithTag(JOURNAL_EDITOR_TAG).assertDoesNotExist()
+            composeTestRule.onNodeWithText("No entries yet. Tap + to write your first entry.")
+                .assertIsDisplayed()
+            assertEquals(0, runBlocking(Dispatchers.IO) { app.journalRepository.getAllEntriesSnapshot().size })
+        } finally {
+            runBlocking { app.journalRepository.deleteAllEntries() }
+        }
+    }
+
+    @Test
+    fun journalDeleteEntry_confirmRemoves() {
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        try {
+            runBlocking {
+                app.journalRepository.upsertEntry(JournalEntry(text = "Delete me"))
+            }
+            composeTestRule.onNodeWithText("Journaling").performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Delete me").fetchSemanticsNodes().isNotEmpty()
+            }
+
+            composeTestRule.onNodeWithContentDescription("Delete entry").performClick()
+            composeTestRule.onNodeWithText("Delete entry?").assertIsDisplayed()
+            composeTestRule.onNode(hasText("Delete", substring = false)).performClick()
+
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("Delete me").fetchSemanticsNodes().isEmpty()
+            }
+            composeTestRule.waitUntil(5_000) {
+                runBlocking(Dispatchers.IO) { app.journalRepository.getAllEntriesSnapshot().isEmpty() }
             }
         } finally {
             runBlocking { app.journalRepository.deleteAllEntries() }
