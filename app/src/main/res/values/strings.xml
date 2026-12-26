@@ -41,8 +41,11 @@
     <string name="error_delete_failed">Could not delete item</string>
     <string name="select_item">Select item</string>
     <string name="arrange_item">Arrange</string>
+    <string name="larger_item">Larger</string>
+    <string name="smaller_item">Smaller</string>
     <string name="bring_to_front">Bring to front</string>
     <string name="send_to_back">Send to back</string>
+    <string name="canvas_empty_hint">Tap + to pin your first item\nDrag to move • pinch an item to resize\nPinch empty space to zoom the board</string>
     <string name="menu_add_text">Text</string>
     <string name="menu_add_gallery">Gallery image</string>
     <string name="menu_add_gemini">Gemini</string>
