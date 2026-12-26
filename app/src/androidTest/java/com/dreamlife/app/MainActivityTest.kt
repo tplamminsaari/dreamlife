@@ -64,6 +64,11 @@ class MainActivityTest {
         composeTestRule.waitForIdle()
     }
 
+    /** Enters visionboard edit mode via the app-bar pen (viewing mode is the default). */
+    private fun enterVisionboardEditMode() {
+        composeTestRule.onNodeWithContentDescription("Edit board").performClick()
+    }
+
     @Test
     fun visionboardIsDefaultDestination() {
         composeTestRule.onNodeWithTag(VISIONBOARD_CANVAS_TAG).assertIsDisplayed()
@@ -154,6 +159,7 @@ class MainActivityTest {
 
     @Test
     fun addSelectDeleteItem_flow() {
+        enterVisionboardEditMode()
         // Add via the app bar add menu; the new item is auto-selected.
         composeTestRule.onNodeWithContentDescription("Add item").performClick()
         composeTestRule.onNode(hasText("Text", substring = false)).performClick()
@@ -194,6 +200,7 @@ class MainActivityTest {
     @Test
     fun visionboardArrangeMenu_changesStackingOrder() {
         val app = composeTestRule.activity.application as DreamlifeApplication
+        enterVisionboardEditMode()
         try {
             // Two text items at distinct offsets so each is tappable without
             // overlap; "bottom" starts below "top" in the stack.
@@ -239,6 +246,7 @@ class MainActivityTest {
     @Test
     fun visionboardArrangeMenu_scalesSelectedItem() {
         val app = composeTestRule.activity.application as DreamlifeApplication
+        enterVisionboardEditMode()
         try {
             runBlocking {
                 app.boardRepository.upsertItem(
@@ -277,7 +285,13 @@ class MainActivityTest {
     fun visionboardEmptyCanvas_showsGestureHintUntilFirstItem() {
         val app = composeTestRule.activity.application as DreamlifeApplication
         try {
-            // @Before cleared all items, so the hint is visible on the empty board.
+            // Viewing mode is the default: the hint points to the pen, not to +.
+            composeTestRule.onNode(hasText("Tap the pen icon", substring = true))
+                .assertIsDisplayed()
+            composeTestRule.onNode(hasText("pinch an item to resize", substring = true))
+                .assertDoesNotExist()
+
+            enterVisionboardEditMode()
             composeTestRule.onNode(hasText("pinch an item to resize", substring = true))
                 .assertIsDisplayed()
 
@@ -286,7 +300,10 @@ class MainActivityTest {
             composeTestRule.waitUntil(5_000) {
                 composeTestRule.onAllNodesWithText("New idea").fetchSemanticsNodes().isNotEmpty()
             }
+            // Once an item exists, neither mode's hint is shown.
             composeTestRule.onNode(hasText("pinch an item to resize", substring = true))
+                .assertDoesNotExist()
+            composeTestRule.onNode(hasText("Tap the pen icon", substring = true))
                 .assertDoesNotExist()
         } finally {
             runBlocking { app.boardRepository.deleteAllItems() }
@@ -294,7 +311,25 @@ class MainActivityTest {
     }
 
     @Test
+    fun visionboardEditMode_toggle_controlsEditingActions() {
+        // Viewing mode by default: no editing actions, only the pen.
+        composeTestRule.onNodeWithContentDescription("Add item").assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription("Edit board").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Done editing").assertDoesNotExist()
+
+        enterVisionboardEditMode()
+        composeTestRule.onNodeWithContentDescription("Add item").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Done editing").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Edit board").assertDoesNotExist()
+
+        composeTestRule.onNodeWithContentDescription("Done editing").performClick()
+        composeTestRule.onNodeWithContentDescription("Add item").assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription("Edit board").assertIsDisplayed()
+    }
+
+    @Test
     fun pinTextElement_persistsToDatabase() {
+        enterVisionboardEditMode()
         // Opens a second Room instance on the app's database file for one-shot reads.
         // One-shot queries always see the current file state, so no invalidation
         // tracking is needed across the two instances.
@@ -336,6 +371,7 @@ class MainActivityTest {
 
     @Test
     fun editTextItem_dialogUpdatesCanvasAndDb() {
+        enterVisionboardEditMode()
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val db = Room.databaseBuilder(context, AppDatabase::class.java, DreamlifeApplication.DATABASE_NAME).build()
         val dao = db.boardItemDao()
@@ -377,6 +413,7 @@ class MainActivityTest {
 
     @Test
     fun editDialog_blankTextDisablesSave() {
+        enterVisionboardEditMode()
         // Pin a text item (auto-selected, so the Edit action is visible).
         composeTestRule.onNodeWithContentDescription("Add item").performClick()
         composeTestRule.onNode(hasText("Text", substring = false)).performClick()
@@ -399,6 +436,7 @@ class MainActivityTest {
 
     @Test
     fun pinShape_fromAddMenu_appearsOnCanvas() {
+        enterVisionboardEditMode()
         composeTestRule.onNodeWithContentDescription("Add item").performClick()
         // Grid cell in the add menu; the menu closes on click.
         composeTestRule.onNodeWithContentDescription("Star").performClick()

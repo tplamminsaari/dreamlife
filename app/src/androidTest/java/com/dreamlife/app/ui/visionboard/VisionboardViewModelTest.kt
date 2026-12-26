@@ -18,7 +18,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,6 +69,10 @@ class VisionboardViewModelTest {
         }
         return ViewModelProvider(store, factory)[VisionboardViewModel::class.java]
     }
+
+    /** Editing-behavior tests run in edit mode; viewing mode has its own tests. */
+    private fun viewModelInEditMode(debounceMs: Long = DEBOUNCE_MS): VisionboardViewModel =
+        viewModel(debounceMs).also { it.setEditMode(true) }
 
     /** Polls until [predicate] holds instead of fixed sleeps (no flakes on loaded emulators). */
     private suspend fun awaitUntil(predicate: suspend () -> Boolean) = withTimeout(5_000) {
@@ -254,7 +260,7 @@ class VisionboardViewModelTest {
     @Test
     fun deleteSelected_removesItemAndClearsSelection() = runBlocking {
         repository.upsertItem(BoardItem(id = "b5", type = BoardItemType.TEXT, text = "Delete me"))
-        val viewModel = viewModel()
+        val viewModel = viewModelInEditMode()
         awaitUntil { viewModel.items.value.isNotEmpty() }
 
         viewModel.selectItem("b5")
@@ -272,7 +278,7 @@ class VisionboardViewModelTest {
                 BoardItem(id = "y", type = BoardItemType.TEXT, text = "Y")
             )
         )
-        val viewModel = viewModel()
+        val viewModel = viewModelInEditMode()
         awaitUntil { viewModel.items.value.size == 2 }
 
         viewModel.onItemTransform("x", Offset(33f, 0f), zoom = 1f, rotation = 0f, density = 1f)
@@ -337,7 +343,7 @@ class VisionboardViewModelTest {
                 BoardItem(id = "high", type = BoardItemType.TEXT, text = "High", zIndex = 2f)
             )
         )
-        val viewModel = viewModel()
+        val viewModel = viewModelInEditMode()
         awaitUntil { viewModel.items.value.size == 2 }
 
         viewModel.selectItem("low")
@@ -359,7 +365,7 @@ class VisionboardViewModelTest {
                 BoardItem(id = "high", type = BoardItemType.TEXT, text = "High", zIndex = 2f)
             )
         )
-        val viewModel = viewModel()
+        val viewModel = viewModelInEditMode()
         awaitUntil { viewModel.items.value.size == 2 }
 
         viewModel.selectItem("high")
@@ -373,7 +379,7 @@ class VisionboardViewModelTest {
     @Test
     fun zOrderActions_withoutSelection_doNothing() = runBlocking {
         repository.upsertItem(BoardItem(id = "s1", type = BoardItemType.TEXT, text = "S", zIndex = 5f))
-        val viewModel = viewModel()
+        val viewModel = viewModelInEditMode()
         awaitUntil { viewModel.items.value.isNotEmpty() }
 
         viewModel.bringSelectedToFront()
@@ -387,7 +393,7 @@ class VisionboardViewModelTest {
     @Test
     fun enlargeSelected_scalesUpByStepAndPersists() = runBlocking {
         repository.upsertItem(BoardItem(id = "e1", type = BoardItemType.TEXT, text = "E", scale = 1f))
-        val viewModel = viewModel()
+        val viewModel = viewModelInEditMode()
         awaitUntil { viewModel.items.value.isNotEmpty() }
 
         viewModel.selectItem("e1")
@@ -401,7 +407,7 @@ class VisionboardViewModelTest {
     @Test
     fun shrinkSelected_scalesDownByStepAndPersists() = runBlocking {
         repository.upsertItem(BoardItem(id = "s2", type = BoardItemType.TEXT, text = "S", scale = 2f))
-        val viewModel = viewModel()
+        val viewModel = viewModelInEditMode()
         awaitUntil { viewModel.items.value.isNotEmpty() }
 
         viewModel.selectItem("s2")
@@ -419,7 +425,7 @@ class VisionboardViewModelTest {
                 BoardItem(id = "min", type = BoardItemType.TEXT, text = "Min", scale = VisionboardMath.MIN_ITEM_SCALE)
             )
         )
-        val viewModel = viewModel()
+        val viewModel = viewModelInEditMode()
         awaitUntil { viewModel.items.value.size == 2 }
 
         viewModel.selectItem("max")
@@ -442,7 +448,7 @@ class VisionboardViewModelTest {
     @Test
     fun scaleActions_withoutSelection_doNothing() = runBlocking {
         repository.upsertItem(BoardItem(id = "n1", type = BoardItemType.TEXT, text = "N", scale = 2f))
-        val viewModel = viewModel()
+        val viewModel = viewModelInEditMode()
         awaitUntil { viewModel.items.value.isNotEmpty() }
 
         viewModel.enlargeSelected()
@@ -451,5 +457,46 @@ class VisionboardViewModelTest {
         delay(200) // longer than the debounce: nothing may be written
         assertEquals(2f, repository.getItemById("n1")?.scale ?: -1f, 0.001f)
         assertEquals(2f, viewModel.items.value.first().scale, 0.001f)
+    }
+
+    @Test
+    fun editMode_defaultsToViewing_andBlocksSelection() = runBlocking {
+        repository.upsertItem(BoardItem(id = "m1", type = BoardItemType.TEXT, text = "M"))
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        assertFalse(viewModel.editMode.value)
+        viewModel.selectItem("m1")
+        assertNull(viewModel.selectedId.value)
+    }
+
+    @Test
+    fun setEditMode_exitingClearsSelection() = runBlocking {
+        repository.upsertItem(BoardItem(id = "m2", type = BoardItemType.TEXT, text = "M"))
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.setEditMode(true)
+        assertTrue(viewModel.editMode.value)
+        viewModel.selectItem("m2")
+        assertEquals("m2", viewModel.selectedId.value)
+
+        viewModel.setEditMode(false)
+        assertFalse(viewModel.editMode.value)
+        assertNull(viewModel.selectedId.value)
+    }
+
+    @Test
+    fun setEditMode_exitingFlushesPendingEdits() = runBlocking {
+        repository.upsertItem(BoardItem(id = "m3", type = BoardItemType.TEXT, text = "M"))
+        // Long debounce: only the exit flush can persist within the test timeout.
+        val viewModel = viewModel(debounceMs = 60_000L)
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.setEditMode(true)
+        viewModel.onItemTransform("m3", Offset(10f, 0f), zoom = 1f, rotation = 0f, density = 1f)
+        viewModel.setEditMode(false)
+
+        awaitUntil { repository.getItemById("m3")?.offsetX == 10f }
     }
 }

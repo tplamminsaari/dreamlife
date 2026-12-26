@@ -55,8 +55,11 @@ import kotlin.math.roundToInt
 const val VISIONBOARD_CANVAS_TAG = "visionboard_canvas"
 
 /**
- * The visionboard canvas: whole-board pan/zoom on empty space, per-item
- * move/rotate/scale when touching an item, tap to select, tap empty space to deselect.
+ * The visionboard canvas: whole-board pan/zoom everywhere, plus per-item
+ * move/rotate/scale and tap-to-select — but ONLY in edit mode. In viewing mode
+ * (the default) items install no pointer input at all, so touches on them fall
+ * through to the board detectors and drags starting on an item pan/zoom the view
+ * instead of moving the item. Tap on empty space deselects (edit mode).
  *
  * The board transform is applied ONCE to the items container via graphicsLayer
  * (scale around the canvas center + translation), so zooming scales item content as
@@ -74,6 +77,7 @@ fun VisionboardCanvas(
 ) {
     val items by viewModel.items.collectAsState()
     val selectedId by viewModel.selectedId.collectAsState()
+    val editMode by viewModel.editMode.collectAsState()
     val pan by viewModel.boardPan.collectAsState()
     val scale by viewModel.boardScale.collectAsState()
     val density = LocalDensity.current.density
@@ -135,6 +139,7 @@ fun VisionboardCanvas(
                         BoardItemView(
                             item = item,
                             selected = item.id == selectedId,
+                            editMode = editMode,
                             center = center,
                             density = density,
                             onSelect = { viewModel.selectItem(item.id) },
@@ -155,6 +160,7 @@ fun VisionboardCanvas(
 private fun BoardItemView(
     item: BoardItem,
     selected: Boolean,
+    editMode: Boolean,
     center: Offset,
     density: Float,
     onSelect: () -> Unit,
@@ -186,31 +192,43 @@ private fun BoardItemView(
             .semantics(mergeDescendants = true) {
                 // Merged so TalkBack reads the item text once, not twice; the
                 // onClick action makes the item selectable without touch exploration.
-                onClick(label = selectLabel) { onSelect(); true }
+                // Selection is an edit-mode concept, so the action exists only there.
+                if (editMode) onClick(label = selectLabel) { onSelect(); true }
                 this.selected = selected
             }
             .testTag("board_item_${item.id}")
-            .pointerInput(item.id) {
-                detectTapGestures(onTap = { onSelect() })
-            }
-            .pointerInput(item.id) {
-                detectTransformGestures { _, panDelta, zoom, rotation ->
-                    onInteract()
-                    onTransform(panDelta, zoom, rotation)
+            // Viewing mode installs NO item pointer input, so touches on items fall
+            // through to the board's pan/zoom detectors: a drag starting on an item
+            // pans the view instead of moving the item. Edit mode restores the exact
+            // previous chain, keeping graphicsLayer before every pointerInput.
+            .then(
+                if (editMode) {
+                    Modifier
+                        .pointerInput(item.id) {
+                            detectTapGestures(onTap = { onSelect() })
+                        }
+                        .pointerInput(item.id) {
+                            detectTransformGestures { _, panDelta, zoom, rotation ->
+                                onInteract()
+                                onTransform(panDelta, zoom, rotation)
+                            }
+                        }
+                        .pointerInput(item.id) {
+                            // Flush pending edits when every pointer is up, so a process
+                            // kill right after a drag cannot lose the transform inside the
+                            // debounce window. Reads pressed state only; never consumes.
+                            awaitEachGesture {
+                                awaitFirstDown(requireUnconsumed = false)
+                                do {
+                                    val event = awaitPointerEvent()
+                                } while (event.changes.any { it.pressed })
+                                onGestureEnd()
+                            }
+                        }
+                } else {
+                    Modifier
                 }
-            }
-            .pointerInput(item.id) {
-                // Flush pending edits when every pointer is up, so a process kill
-                // right after a drag cannot lose the transform inside the debounce
-                // window. Reads pressed state only; never consumes events.
-                awaitEachGesture {
-                    awaitFirstDown(requireUnconsumed = false)
-                    do {
-                        val event = awaitPointerEvent()
-                    } while (event.changes.any { it.pressed })
-                    onGestureEnd()
-                }
-            }
+            )
     ) {
         ItemContent(item, selected)
     }

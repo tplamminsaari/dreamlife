@@ -55,6 +55,16 @@ class VisionboardViewModel(
     private val _selectedId = MutableStateFlow<String?>(null)
     val selectedId: StateFlow<String?> = _selectedId.asStateFlow()
 
+    /**
+     * Viewing mode (false) is the default: the canvas installs no item gesture
+     * detectors and the screen hides all editing actions, so panning can never move
+     * an item. Edit mode (true) enables the full interaction set. Session state, not
+     * persisted — every fresh view model starts in viewing mode. Mutating functions
+     * assume edit mode; the UI and canvas enforce it.
+     */
+    private val _editMode = MutableStateFlow(false)
+    val editMode: StateFlow<Boolean> = _editMode.asStateFlow()
+
     private val _boardPan = MutableStateFlow(Offset.Zero)
     val boardPan: StateFlow<Offset> = _boardPan.asStateFlow()
 
@@ -102,7 +112,22 @@ class VisionboardViewModel(
     }
 
     fun selectItem(id: String?) {
+        // Viewing mode is consumption-only: selecting is an edit-mode concept.
+        // Deselect (null) is always allowed so the board's tap handler stays simple.
+        if (id != null && !_editMode.value) return
         _selectedId.value = id
+    }
+
+    /**
+     * Enters/exits edit mode. Exiting clears the selection and flushes pending edits
+     * immediately, so ending a session never leaves changes inside the debounce window.
+     */
+    fun setEditMode(enabled: Boolean) {
+        _editMode.value = enabled
+        if (!enabled) {
+            _selectedId.value = null
+            flushPendingEdits()
+        }
     }
 
     fun dismissError() {
