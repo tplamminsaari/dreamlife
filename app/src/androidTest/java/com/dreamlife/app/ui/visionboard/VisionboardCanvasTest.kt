@@ -94,21 +94,44 @@ class VisionboardCanvasTest {
         return viewModel.items.value.first().id
     }
 
-    /** Swipes the item on screen by [deltaPx], starting at its actual bounds center. */
-    private fun swipeItem(id: String, deltaPx: Offset) {
-        val node = composeTestRule.onNodeWithTag("board_item_$id")
-        node.assertExists()
-        val bounds = node.getBoundsInRoot()
-        val centerPx = with(composeTestRule.density) {
+    /** Center of the item's on-screen bounds, in root (screen) px. */
+    private fun itemCenterPx(id: String): Offset {
+        val bounds = composeTestRule.onNodeWithTag("board_item_$id").getBoundsInRoot()
+        return with(composeTestRule.density) {
             Offset(
                 ((bounds.left + bounds.right) / 2).toPx(),
                 ((bounds.top + bounds.bottom) / 2).toPx()
             )
         }
+    }
+
+    /** Swipes the item on screen by [deltaPx], starting at its actual bounds center. */
+    private fun swipeItem(id: String, deltaPx: Offset) {
+        composeTestRule.onNodeWithTag("board_item_$id").assertExists()
+        val centerPx = itemCenterPx(id)
         composeTestRule.onRoot().performTouchInput {
             down(centerPx)
             moveBy(deltaPx)
             up()
+        }
+        composeTestRule.waitForIdle()
+    }
+
+    /** Enters edit mode; item gesture detectors are installed only there. */
+    private fun enterEditMode() {
+        composeTestRule.runOnIdle { viewModel.setEditMode(true) }
+    }
+
+    /** Two-finger pinch centered on the item, spreading finger gaps 40px -> 120px (3x). */
+    private fun pinchItem(id: String) {
+        val c = itemCenterPx(id)
+        composeTestRule.onRoot().performTouchInput {
+            down(0, c - Offset(40f, 0f))
+            down(1, c + Offset(40f, 0f))
+            moveTo(0, c - Offset(120f, 0f))
+            moveTo(1, c + Offset(120f, 0f))
+            up(0)
+            up(1)
         }
         composeTestRule.waitForIdle()
     }
@@ -134,6 +157,7 @@ class VisionboardCanvasTest {
     @Test
     fun itemDrag_boardScale1_itemScale1_followsFinger() = runBlocking {
         val id = addCenteredItem()
+        enterEditMode()
         composeTestRule.waitForIdle()
 
         swipeItem(id, Offset(240f, 0f))
@@ -149,6 +173,7 @@ class VisionboardCanvasTest {
     @Test
     fun itemDrag_boardScale2_movesHalfInBoardUnits() = runBlocking {
         val id = addCenteredItem()
+        enterEditMode()
         // Zoom the board 2x around its center; with pan == 0 and focal == center the
         // result is scale 2 / pan 0 regardless of the exact center value used here.
         composeTestRule.runOnIdle {
@@ -171,6 +196,7 @@ class VisionboardCanvasTest {
     @Test
     fun itemDrag_itemScale2Rotation90_stillFollowsFinger() = runBlocking {
         val id = addCenteredItem()
+        enterEditMode()
         composeTestRule.runOnIdle {
             viewModel.onItemTransform(id, Offset.Zero, zoom = 2f, rotation = 90f, density = density)
         }
@@ -248,5 +274,46 @@ class VisionboardCanvasTest {
             composeTestRule.onAllNodesWithContentDescription("Star")
                 .fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test
+    fun viewingMode_itemDrag_pansBoardInsteadOfMovingItem() = runBlocking {
+        val id = addCenteredItem() // default mode is viewing
+        composeTestRule.waitForIdle()
+
+        swipeItem(id, Offset(240f, 0f))
+
+        // No item detectors exist in viewing mode, so the drag reached the board.
+        assertEquals(Offset.Zero, itemOffset(id))
+        assertEquals(240f, viewModel.boardPan.value.x, tolerance(240f))
+        assertEquals(0f, viewModel.boardPan.value.y, 2f)
+        assertEquals(1f, viewModel.boardScale.value, 0.001f)
+    }
+
+    @Test
+    fun viewingMode_pinchOnItem_zoomsBoardNotItem() = runBlocking {
+        val id = addCenteredItem()
+        composeTestRule.waitForIdle()
+
+        pinchItem(id)
+
+        assertEquals(1f, viewModel.items.value.first { it.id == id }.scale, 0.001f)
+        assertEquals(3f, viewModel.boardScale.value, tolerance(3f))
+    }
+
+    @Test
+    fun editMode_pinchOnItem_resizesItemNotBoard() = runBlocking {
+        val id = addCenteredItem()
+        enterEditMode()
+        composeTestRule.waitForIdle()
+
+        pinchItem(id)
+
+        // Permanent regression test for the scratch investigation that first
+        // measured this: a 3x pinch scales the item 3x and leaves the board alone.
+        assertEquals(3f, viewModel.items.value.first { it.id == id }.scale, tolerance(3f))
+        assertEquals(1f, viewModel.boardScale.value, 0.001f)
+        assertEquals(0f, viewModel.boardPan.value.x, 1f)
+        assertEquals(0f, viewModel.boardPan.value.y, 1f)
     }
 }

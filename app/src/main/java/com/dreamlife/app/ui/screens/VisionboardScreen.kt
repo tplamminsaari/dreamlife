@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Create
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Refresh
@@ -99,6 +101,7 @@ fun VisionboardScreen(
     val viewModel: VisionboardViewModel = viewModel(factory = factory)
     val itemsState = viewModel.items.collectAsState()
     val selectedId by viewModel.selectedId.collectAsState()
+    val editMode by viewModel.editMode.collectAsState()
     // Derived so per-frame item-drag updates (offset changes) do not recompose the
     // whole screen body: the summary only changes when id/type/text actually change.
     val selectedItem by remember {
@@ -178,12 +181,15 @@ fun VisionboardScreen(
             onBoardInteract = { appBarAutoHide.onInteract() },
             modifier = Modifier.fillMaxSize()
         )
-        // Onboarding hint while the board is empty. Plain Text without pointer
+        // Onboarding hint while the board is empty, worded per mode (viewing mode
+        // points to the pen because + is hidden there). Plain Text without pointer
         // input, so board gestures still reach the canvas underneath; kept in the
         // screen (not the canvas) to leave the gesture wiring untouched.
         if (itemsState.value.isEmpty()) {
             Text(
-                text = stringResource(R.string.canvas_empty_hint),
+                text = stringResource(
+                    if (editMode) R.string.canvas_empty_hint else R.string.canvas_empty_hint_viewing
+                ),
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(32.dp),
@@ -209,15 +215,30 @@ fun VisionboardScreen(
                     )
                 },
                 actions = {
+                    // Mode toggle is always the first action: the pen enters edit
+                    // mode, the checkmark ends the session (the ViewModel clears the
+                    // selection and flushes pending edits on exit).
+                    if (editMode) {
+                        IconButton(onClick = { viewModel.setEditMode(false) }) {
+                            Icon(Icons.Filled.Check, contentDescription = stringResource(R.string.done_editing))
+                        }
+                    } else {
+                        IconButton(onClick = { viewModel.setEditMode(true) }) {
+                            Icon(Icons.Filled.Create, contentDescription = stringResource(R.string.edit_board))
+                        }
+                    }
                     // One add menu keeps the bar usable on narrow portrait screens:
                     // direct icons for every content source would overflow the bar
                     // once the selection-dependent Edit/Delete actions appear.
+                    // Adding is an edit-mode action, so the trigger is gated too.
                     Box {
-                        IconButton(onClick = { addMenuOpen = true }) {
-                            Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_item))
+                        if (editMode) {
+                            IconButton(onClick = { addMenuOpen = true }) {
+                                Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.add_item))
+                            }
                         }
                         DropdownMenu(
-                            expanded = addMenuOpen,
+                            expanded = addMenuOpen && editMode,
                             onDismissRequest = { addMenuOpen = false }
                         ) {
                             DropdownMenuItem(
@@ -289,7 +310,7 @@ fun VisionboardScreen(
                             }
                         }
                     }
-                    if (selectedItem?.type == BoardItemType.TEXT) {
+                    if (editMode && selectedItem?.type == BoardItemType.TEXT) {
                         IconButton(onClick = {
                             editText = selectedItem?.text.orEmpty()
                             editDialogOpen = true
@@ -300,7 +321,7 @@ fun VisionboardScreen(
                     IconButton(onClick = { viewModel.recenterBoard() }) {
                         Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.recenter_board))
                     }
-                    if (selectedId != null) {
+                    if (editMode && selectedId != null) {
                         // Item-scoped actions (size, z-order) in a dropdown (same
                         // pattern as the Add menu): text labels stay unambiguous where
                         // icons would be cryptic, and one trigger keeps the bar from
@@ -385,6 +406,17 @@ fun VisionboardScreen(
         if (selectedItem == null) {
             editDialogOpen = false
             arrangeMenuOpen = false
+        }
+    }
+
+    // Ending an edit session closes every open editing surface; the ViewModel
+    // separately clears the selection (which the effect above reacts to).
+    LaunchedEffect(editMode) {
+        if (!editMode) {
+            addMenuOpen = false
+            arrangeMenuOpen = false
+            editDialogOpen = false
+            pendingDelete = false
         }
     }
 

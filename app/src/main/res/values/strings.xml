@@ -46,6 +46,9 @@
     <string name="bring_to_front">Bring to front</string>
     <string name="send_to_back">Send to back</string>
     <string name="canvas_empty_hint">Tap + to pin your first item\nDrag to move • pinch an item to resize\nPinch empty space to zoom the board</string>
+    <string name="canvas_empty_hint_viewing">Drag to pan • pinch to zoom\nTap the pen icon to add and edit items</string>
+    <string name="edit_board">Edit board</string>
+    <string name="done_editing">Done editing</string>
     <string name="menu_add_text">Text</string>
     <string name="menu_add_gallery">Gallery image</string>
     <string name="menu_add_gemini">Gemini</string>
