@@ -568,4 +568,21 @@ class VisionboardViewModelTest {
         assertNull(repository.getItemById("c5")?.colorArgb)
         assertNull(viewModel.items.value.first().colorArgb)
     }
+
+    @Test
+    fun onItemTransformBoardUnits_appliesPanZoomRotation() = runBlocking {
+        repository.upsertItem(BoardItem(id = "bu1", type = BoardItemType.TEXT, text = "B"))
+        val viewModel = viewModel()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        // Pan already in board-container px: at density 2, 100 px -> 50 dp.
+        viewModel.onItemTransformBoardUnits("bu1", Offset(100f, 40f), zoom = 2f, rotation = 45f, density = 2f)
+
+        val item = viewModel.items.value.first()
+        assertEquals(50f, item.offsetX, 0.001f)
+        assertEquals(20f, item.offsetY, 0.001f)
+        assertEquals(2f, item.scale, 0.001f)
+        assertEquals(45f, item.rotation, 0.001f)
+        awaitUntil { repository.getItemById("bu1")?.offsetX == 50f }
+    }
 }

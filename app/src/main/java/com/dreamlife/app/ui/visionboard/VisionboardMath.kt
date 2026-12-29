@@ -73,4 +73,12 @@ object VisionboardMath {
 
     /** Clamps an item's scale to [MIN_ITEM_SCALE]..[MAX_ITEM_SCALE]. */
     fun clampItemScale(scale: Float): Float = scale.coerceIn(MIN_ITEM_SCALE, MAX_ITEM_SCALE)
+
+    /**
+     * Converts a root-detector pan delta (screen px) into board-container px at
+     * [boardScale] — the same unit [itemPanLocalToBoard] produces, so a gesture
+     * routed from the root to the selected item moves it exactly like a gesture
+     * detected inside the item's own layer.
+     */
+    fun screenPanToBoard(panScreen: Offset, boardScale: Float): Offset = panScreen / boardScale
 }

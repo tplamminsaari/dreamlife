@@ -103,6 +103,19 @@ class VisionboardMathTest {
     }
 
     @Test
+    fun screenPanToBoard_dividesByBoardScale() {
+        // Root detector sees screen px; board-container units are screen px / scale.
+        assertOffsetEquals(
+            Offset(50f, 25f),
+            VisionboardMath.screenPanToBoard(Offset(100f, 50f), boardScale = 2f)
+        )
+        assertOffsetEquals(
+            Offset(100f, 50f),
+            VisionboardMath.screenPanToBoard(Offset(100f, 50f), boardScale = 1f)
+        )
+    }
+
+    @Test
     fun clampItemScale_boundsScale() {
         assertEquals(VisionboardMath.MIN_ITEM_SCALE, VisionboardMath.clampItemScale(0.01f), EPS)
         assertEquals(VisionboardMath.MAX_ITEM_SCALE, VisionboardMath.clampItemScale(99f), EPS)

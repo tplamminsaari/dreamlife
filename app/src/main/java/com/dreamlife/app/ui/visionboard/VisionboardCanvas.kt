@@ -60,7 +60,10 @@ const val VISIONBOARD_CANVAS_TAG = "visionboard_canvas"
  * move/rotate/scale and tap-to-select — but ONLY in edit mode. In viewing mode
  * (the default) items install no pointer input at all, so touches on them fall
  * through to the board detectors and drags starting on an item pan/zoom the view
- * instead of moving the item. Tap on empty space deselects (edit mode).
+ * instead of moving the item. In edit mode the transform detector lives only on the
+ * SELECTED item; the root detector routes multi-finger gestures by selection, so
+ * pinch/rotate anywhere transforms the selected item (or zooms the board when
+ * nothing is selected). Tap on empty space deselects (edit mode).
  *
  * The board transform is applied ONCE to the items container via graphicsLayer
  * (scale around the canvas center + translation), so zooming scales item content as
@@ -90,6 +93,12 @@ fun VisionboardCanvas(
     // pointerInput(Unit) captures values from the first composition; read the latest
     // callback through state so a recomposition never leaves a stale lambda behind.
     val currentOnBoardInteract by rememberUpdatedState(onBoardInteract)
+    // Same stale-capture rule for the root detector's routing inputs: read the latest
+    // mode/selection/scale through state so a recomposition mid-gesture cannot leave
+    // stale routing decisions behind.
+    val currentEditMode by rememberUpdatedState(editMode)
+    val currentSelectedId by rememberUpdatedState(selectedId)
+    val currentBoardScale by rememberUpdatedState(scale)
 
     Box(
         modifier
@@ -98,11 +107,30 @@ fun VisionboardCanvas(
             .testTag(VISIONBOARD_CANVAS_TAG)
             .onSizeChanged { canvasSize = it }
             .pointerInput(Unit) {
-                detectTransformGestures { centroid, panDelta, zoom, _ ->
+                detectTransformGestures { centroid, panDelta, zoom, rotation ->
                     boardMoved[0] = true
                     currentOnBoardInteract()
                     val c = Offset(size.width / 2f, size.height / 2f)
-                    viewModel.onBoardGesture(panDelta, zoom, centroid, c)
+                    // Selection routes multi-finger transforms: in edit mode with an
+                    // item selected, pinch/rotate ANYWHERE (empty space or another
+                    // item — unselected items install no transform detector) resizes/
+                    // rotates the SELECTED item; with no selection the gesture zooms
+                    // the board. One-finger drags (zoom == 1, rotation == 0) always
+                    // pan the board from here. Root panDelta is screen px; dividing by
+                    // the board scale yields the same board-container px units that
+                    // itemPanLocalToBoard produces inside the item layer.
+                    val routeId = currentSelectedId
+                    if (currentEditMode && routeId != null && (zoom != 1f || rotation != 0f)) {
+                        viewModel.onItemTransformBoardUnits(
+                            routeId,
+                            VisionboardMath.screenPanToBoard(panDelta, currentBoardScale),
+                            zoom,
+                            rotation,
+                            density
+                        )
+                    } else {
+                        viewModel.onBoardGesture(panDelta, zoom, centroid, c)
+                    }
                 }
             }
             .pointerInput(Unit) {
@@ -200,20 +228,34 @@ private fun BoardItemView(
             .testTag("board_item_${item.id}")
             // Viewing mode installs NO item pointer input, so touches on items fall
             // through to the board's pan/zoom detectors: a drag starting on an item
-            // pans the view instead of moving the item. Edit mode restores the exact
-            // previous chain, keeping graphicsLayer before every pointerInput.
+            // pans the view instead of moving the item. Edit mode installs
+            // tap-to-select and flush-on-up on every item, but the transform detector
+            // only on the SELECTED item — unselected items fall through to the root,
+            // which routes pinch/rotate by selection. graphicsLayer stays before
+            // every pointerInput.
             .then(
                 if (editMode) {
                     Modifier
                         .pointerInput(item.id) {
                             detectTapGestures(onTap = { onSelect() })
                         }
-                        .pointerInput(item.id) {
-                            detectTransformGestures { _, panDelta, zoom, rotation ->
-                                onInteract()
-                                onTransform(panDelta, zoom, rotation)
+                        // Transform detector only on the SELECTED item: unselected
+                        // items let gestures fall through to the root, which routes
+                        // multi-finger transforms by selection (see the root detector).
+                        // Consequence: a one-finger drag on an unselected item pans
+                        // the board — manipulating an object requires selecting it.
+                        .then(
+                            if (selected) {
+                                Modifier.pointerInput(item.id) {
+                                    detectTransformGestures { _, panDelta, zoom, rotation ->
+                                        onInteract()
+                                        onTransform(panDelta, zoom, rotation)
+                                    }
+                                }
+                            } else {
+                                Modifier
                             }
-                        }
+                        )
                         .pointerInput(item.id) {
                             // Flush pending edits when every pointer is up, so a process
                             // kill right after a drag cannot lose the transform inside the

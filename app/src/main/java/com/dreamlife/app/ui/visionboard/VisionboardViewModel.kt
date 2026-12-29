@@ -147,10 +147,32 @@ class VisionboardViewModel(
         density: Float
     ) {
         val current = editing[id] ?: _items.value.firstOrNull { it.id == id } ?: return
-        val deltaPx = VisionboardMath.itemPanLocalToBoard(panLocal, current.scale, current.rotation)
+        onItemTransformBoardUnits(
+            id,
+            VisionboardMath.itemPanLocalToBoard(panLocal, current.scale, current.rotation),
+            zoom,
+            rotation,
+            density
+        )
+    }
+
+    /**
+     * Applies an item transform whose pan is already in board-container px (screen px
+     * divided by the board scale) — used when the gesture was detected OUTSIDE the
+     * item's layer and routed here by selection (see VisionboardCanvas). Produces the
+     * same stored values as [onItemTransform] for the same physical finger movement.
+     */
+    fun onItemTransformBoardUnits(
+        id: String,
+        panBoard: Offset,
+        zoom: Float,
+        rotation: Float,
+        density: Float
+    ) {
+        val current = editing[id] ?: _items.value.firstOrNull { it.id == id } ?: return
         val updated = current.copy(
-            offsetX = current.offsetX + deltaPx.x / density,
-            offsetY = current.offsetY + deltaPx.y / density,
+            offsetX = current.offsetX + panBoard.x / density,
+            offsetY = current.offsetY + panBoard.y / density,
             scale = VisionboardMath.clampItemScale(current.scale * zoom),
             // Normalize to [0, 360): Kotlin's % keeps the dividend's sign, so a
             // counter-clockwise turn past 0 would otherwise store a negative angle.

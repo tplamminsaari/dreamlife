@@ -124,14 +124,29 @@ class VisionboardCanvasTest {
         composeTestRule.runOnIdle { viewModel.setEditMode(true) }
     }
 
-    /** Two-finger pinch centered on the item, spreading finger gaps 40px -> 120px (3x). */
-    private fun pinchItem(id: String) {
-        val c = itemCenterPx(id)
+    /** Two-finger pinch centered on [c], spreading finger gaps 40px -> 120px (3x). */
+    private fun pinchAt(c: Offset) {
         composeTestRule.onRoot().performTouchInput {
             down(0, c - Offset(40f, 0f))
             down(1, c + Offset(40f, 0f))
             moveTo(0, c - Offset(120f, 0f))
             moveTo(1, c + Offset(120f, 0f))
+            up(0)
+            up(1)
+        }
+        composeTestRule.waitForIdle()
+    }
+
+    /** Two-finger pinch centered on the item, spreading finger gaps 40px -> 120px (3x). */
+    private fun pinchItem(id: String) = pinchAt(itemCenterPx(id))
+
+    /** Two-finger ~90-degree rotation around [c], finger distance kept constant. */
+    private fun rotateAt(c: Offset) {
+        composeTestRule.onRoot().performTouchInput {
+            down(0, c - Offset(40f, 0f))
+            down(1, c + Offset(40f, 0f))
+            moveTo(0, c - Offset(0f, 40f))
+            moveTo(1, c + Offset(0f, 40f))
             up(0)
             up(1)
         }
@@ -352,5 +367,112 @@ class VisionboardCanvasTest {
         assertEquals(1f, viewModel.boardScale.value, 0.001f)
         assertEquals(0f, viewModel.boardPan.value.x, 1f)
         assertEquals(0f, viewModel.boardPan.value.y, 1f)
+    }
+
+    @Test
+    fun editMode_pinchOnEmptyWithSelection_resizesSelectedItemNotBoard() = runBlocking {
+        val id = addCenteredItem() // auto-selected
+        enterEditMode()
+        composeTestRule.waitForIdle()
+
+        pinchAt(Offset(100f, 100f)) // empty top-left corner, far from the centered item
+
+        assertEquals(3f, viewModel.items.value.first { it.id == id }.scale, tolerance(3f))
+        // Routed to the item, so the board transform is never touched.
+        assertEquals(1f, viewModel.boardScale.value, 0.001f)
+        assertEquals(Offset.Zero, viewModel.boardPan.value)
+    }
+
+    @Test
+    fun editMode_pinchOnEmptyWithoutSelection_zoomsBoard() = runBlocking {
+        val id = addCenteredItem()
+        enterEditMode()
+        composeTestRule.runOnIdle { viewModel.selectItem(null) }
+        composeTestRule.waitForIdle()
+
+        pinchAt(Offset(100f, 100f))
+
+        assertEquals(1f, viewModel.items.value.first { it.id == id }.scale, 0.001f)
+        assertEquals(3f, viewModel.boardScale.value, tolerance(3f))
+    }
+
+    @Test
+    fun editMode_pinchOnUnselectedItemWithoutSelection_zoomsBoard() = runBlocking {
+        val id = addCenteredItem()
+        enterEditMode()
+        composeTestRule.runOnIdle { viewModel.selectItem(null) }
+        composeTestRule.waitForIdle()
+
+        pinchItem(id) // directly over the item, but nothing is selected
+
+        assertEquals(1f, viewModel.items.value.first { it.id == id }.scale, 0.001f)
+        assertEquals(3f, viewModel.boardScale.value, tolerance(3f))
+    }
+
+    @Test
+    fun editMode_pinchOnUnselectedItemWithOtherSelected_transformsSelectedItem() = runBlocking {
+        val first = addCenteredItem()
+        enterEditMode()
+        // Move the first item away from the center so the second add does not overlap.
+        swipeItem(first, Offset(400f, 0f))
+        composeTestRule.runOnIdle { viewModel.addTextItem(defaultText = "Test2", density = density) }
+        composeTestRule.waitUntil(5_000) { viewModel.items.value.size == 2 }
+        val second = viewModel.items.value.first { it.id != first }.id // auto-selected
+        composeTestRule.runOnIdle { viewModel.selectItem(first) }
+        composeTestRule.waitForIdle()
+
+        pinchItem(second) // over the UNSELECTED item
+
+        // Routing is by selection: the SELECTED item is resized...
+        assertEquals(3f, viewModel.items.value.first { it.id == first }.scale, tolerance(3f))
+        // ...the touched item is untouched, and the board does not zoom.
+        assertEquals(1f, viewModel.items.value.first { it.id == second }.scale, 0.001f)
+        assertEquals(1f, viewModel.boardScale.value, 0.001f)
+    }
+
+    @Test
+    fun editMode_rotateOnEmptyWithSelection_rotatesSelectedItem() = runBlocking {
+        val id = addCenteredItem()
+        enterEditMode()
+        composeTestRule.waitForIdle()
+
+        rotateAt(Offset(100f, 100f))
+
+        val rotation = viewModel.items.value.first { it.id == id }.rotation
+        // Sign depends on the injected finger order; the magnitude must be ~90 degrees.
+        assertTrue("rotation=$rotation", abs(rotation - 90f) < 15f || abs(rotation - 270f) < 15f)
+        assertEquals(1f, viewModel.boardScale.value, 0.001f)
+    }
+
+    @Test
+    fun editMode_dragOnEmptyWithSelection_stillPansBoard() = runBlocking {
+        val id = addCenteredItem()
+        enterEditMode()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onRoot().performTouchInput {
+            down(Offset(100f, 100f))
+            moveBy(Offset(150f, 80f))
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        assertEquals(150f, viewModel.boardPan.value.x, 15f)
+        assertEquals(80f, viewModel.boardPan.value.y, 15f)
+        assertEquals(Offset.Zero, itemOffset(id))
+    }
+
+    @Test
+    fun editMode_dragOnUnselectedItem_pansBoard() = runBlocking {
+        val id = addCenteredItem()
+        enterEditMode()
+        composeTestRule.runOnIdle { viewModel.selectItem(null) }
+        composeTestRule.waitForIdle()
+
+        swipeItem(id, Offset(240f, 0f))
+
+        // Documents the routing change: manipulating an object requires selecting it.
+        assertEquals(Offset.Zero, itemOffset(id))
+        assertEquals(240f, viewModel.boardPan.value.x, tolerance(240f))
     }
 }
