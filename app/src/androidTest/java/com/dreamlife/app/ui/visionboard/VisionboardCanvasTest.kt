@@ -6,6 +6,7 @@ import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
@@ -23,6 +24,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -230,11 +232,12 @@ class VisionboardCanvasTest {
         assertEquals(80f, viewModel.boardPan.value.y, 15f)
     }
 
-    /** Writes a small real PNG to the cache dir and returns its absolute path. */
-    private fun createTestImage(): String {
+    /** Writes a real PNG of [width]x[height] to the cache dir and returns its path.
+     *  [name] must differ between tests: BoardImageLoader caches decoded bitmaps by path. */
+    private fun createTestImage(width: Int = 64, height: Int = 48, name: String = "canvas-test-image.png"): String {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val file = File(context.cacheDir, "canvas-test-image.png")
-        val bitmap = Bitmap.createBitmap(64, 48, Bitmap.Config.ARGB_8888)
+        val file = File(context.cacheDir, name)
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         bitmap.eraseColor(android.graphics.Color.RED)
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
         return file.absolutePath
@@ -251,6 +254,40 @@ class VisionboardCanvasTest {
             composeTestRule.onAllNodesWithContentDescription("Pinned image")
                 .fetchSemanticsNodes().isNotEmpty()
         }
+    }
+
+    @Test
+    fun imageItem_cardMatchesImageAspectRatio() = runBlocking {
+        // 16:9 image: the card must be clearly landscape, not the old square.
+        val path = createTestImage(160, 90, "canvas-test-wide.png")
+        composeTestRule.runOnIdle { viewModel.addImageItem(path, density) }
+        composeTestRule.waitUntil(5_000) {
+            composeTestRule.onAllNodesWithContentDescription("Pinned image")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        val bounds = composeTestRule.onNodeWithContentDescription("Pinned image").getBoundsInRoot()
+        val ratio = (bounds.right - bounds.left) / (bounds.bottom - bounds.top)
+        // Content 200x112.5dp + 16dp frame -> ~1.68; a square card would be 1.0.
+        assertTrue("16:9 card should be landscape, ratio=$ratio", ratio > 1.3f)
+        assertTrue("16:9 card should stay near the image ratio, ratio=$ratio", ratio < 2.2f)
+    }
+
+    @Test
+    fun imageItem_extremeAspectRatioIsClamped() = runBlocking {
+        // 8:1 panorama: unclamped content would be 8:1 (~6.9 with frame);
+        // clamped to 4:1 content (200x50dp) -> ~3.27 with frame.
+        val path = createTestImage(800, 100, "canvas-test-pano.png")
+        composeTestRule.runOnIdle { viewModel.addImageItem(path, density) }
+        composeTestRule.waitUntil(5_000) {
+            composeTestRule.onAllNodesWithContentDescription("Pinned image")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+
+        val bounds = composeTestRule.onNodeWithContentDescription("Pinned image").getBoundsInRoot()
+        val ratio = (bounds.right - bounds.left) / (bounds.bottom - bounds.top)
+        assertTrue("extreme panorama must be clamped, ratio=$ratio", ratio < 4.5f)
+        assertTrue("extreme panorama should still be clearly landscape, ratio=$ratio", ratio > 2.5f)
     }
 
     @Test

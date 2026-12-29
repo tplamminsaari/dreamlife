@@ -282,14 +282,20 @@ private fun ItemContent(item: BoardItem, selected: Boolean) {
                     ) {
                         CircularProgressIndicator()
                     }
-                    is ItemImageState.Ready -> Image(
-                        bitmap = state.bitmap,
-                        contentDescription = stringResource(R.string.board_image_description),
-                        modifier = Modifier
-                            .size(200.dp)
-                            .padding(8.dp),
-                        contentScale = ContentScale.Fit
-                    )
+                    is ItemImageState.Ready -> {
+                        // Card follows the bitmap's aspect ratio (clamped to 16:4 either
+                        // way); padding sits OUTSIDE the size so the content area keeps
+                        // the exact ratio and Fit only letterboxes beyond the clamp.
+                        val (w, h) = BoardImageMath.cardSizeDp(state.bitmap.width, state.bitmap.height)
+                        Image(
+                            bitmap = state.bitmap,
+                            contentDescription = stringResource(R.string.board_image_description),
+                            modifier = Modifier
+                                .padding(8.dp)
+                                .size(w.dp, h.dp),
+                            contentScale = ContentScale.Fit
+                        )
+                    }
                     ItemImageState.Missing -> Text(
                         text = stringResource(R.string.image_missing),
                         modifier = Modifier.padding(12.dp),
