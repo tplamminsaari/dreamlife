@@ -67,6 +67,14 @@
     <string name="asset_star">Star</string>
     <string name="asset_heart">Heart</string>
     <string name="asset_bolt">Bolt</string>
+    <string name="color_default">Default color</string>
+    <string name="color_red">Red</string>
+    <string name="color_orange">Orange</string>
+    <string name="color_yellow">Yellow</string>
+    <string name="color_green">Green</string>
+    <string name="color_blue">Blue</string>
+    <string name="color_purple">Purple</string>
+    <string name="color_pink">Pink</string>
     <string name="mode_week_view">Week view</string>
     <string name="mode_day_view">Day view</string>
     <string name="calendar">Calendar</string>

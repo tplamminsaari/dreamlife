@@ -28,7 +28,9 @@ data class BoardItemDto(
     val offsetY: Float = 0f,
     val rotation: Float = 0f,
     val scale: Float = 1f,
-    val zIndex: Float = 0f
+    val zIndex: Float = 0f,
+    /** Tint for SHAPE/STAMP items; absent in exports written before colors existed. */
+    val colorArgb: Int? = null
 )
 
 data class JournalEntryDto(
@@ -70,7 +72,8 @@ fun BoardItem.toDto() = BoardItemDto(
     offsetY = offsetY,
     rotation = rotation,
     scale = scale,
-    zIndex = zIndex
+    zIndex = zIndex,
+    colorArgb = colorArgb
 )
 
 fun BoardItemDto.toEntity() = BoardItem(
@@ -82,7 +85,8 @@ fun BoardItemDto.toEntity() = BoardItem(
     offsetY = offsetY,
     rotation = rotation,
     scale = scale,
-    zIndex = zIndex
+    zIndex = zIndex,
+    colorArgb = colorArgb
 )
 
 fun JournalEntry.toDto() = JournalEntryDto(id = id, text = text, createdAt = createdAt)

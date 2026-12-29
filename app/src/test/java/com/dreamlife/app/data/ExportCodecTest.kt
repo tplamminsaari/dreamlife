@@ -6,6 +6,7 @@ import com.dreamlife.app.local.entity.CachedVideo
 import com.dreamlife.app.local.entity.JournalEntry
 import com.dreamlife.app.local.entity.YoutubeChannel
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -28,7 +29,13 @@ class ExportCodecTest {
                 scale = 1.5f,
                 zIndex = 2f
             ),
-            BoardItemDto(id = "b2", type = BoardItemType.TEXT, text = "Dream big")
+            BoardItemDto(id = "b2", type = BoardItemType.TEXT, text = "Dream big"),
+            BoardItemDto(
+                id = "b3",
+                type = BoardItemType.STAMP,
+                sourceUri = "heart",
+                colorArgb = 0xFFE53935.toInt()
+            )
         ),
         journalEntries = listOf(
             JournalEntryDto(id = "j1", text = "Dear diary", createdAt = 1000L)
@@ -154,7 +161,8 @@ class ExportCodecTest {
             offsetY = 2f,
             rotation = 3f,
             scale = 4f,
-            zIndex = 5f
+            zIndex = 5f,
+            colorArgb = 0xFFE53935.toInt()
         )
         assertEquals(boardItem, boardItem.toDto().toEntity())
 
@@ -173,5 +181,16 @@ class ExportCodecTest {
             publishedAt = 5L
         )
         assertEquals(video, video.toDto().toEntity())
+    }
+
+    @Test
+    fun decode_itemWithoutColorArgb_defaultsToNull() {
+        // Exports written before colorArgb existed must still import cleanly.
+        val json = """
+            {"version":1,"exportedAt":1,
+             "boardItems":[{"id":"b1","type":"STAMP","sourceUri":"heart","offsetX":0,"offsetY":0,"rotation":0,"scale":1,"zIndex":0}]}
+        """.trimIndent()
+        val decoded = codec.decode(json)
+        assertNull(decoded.boardItems!![0].colorArgb)
     }
 }

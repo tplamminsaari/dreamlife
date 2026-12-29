@@ -32,5 +32,11 @@ data class BoardItem(
     val rotation: Float = 0f,
     val scale: Float = 1f,
     /** Stacking order for overlapping items; matches Compose Modifier.zIndex. */
-    val zIndex: Float = 0f
+    val zIndex: Float = 0f,
+    /**
+     * Tint for SHAPE/STAMP vector assets as a full-alpha ARGB int. Null means the
+     * theme primary color (the pre-color default, so existing rows render unchanged).
+     * Ignored for IMAGE/TEXT items.
+     */
+    val colorArgb: Int? = null
 )

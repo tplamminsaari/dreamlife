@@ -322,4 +322,21 @@ class VisionboardViewModel(
         _items.value = _items.value.map { if (it.id == id) updated else it }
         schedulePersist()
     }
+
+    /**
+     * Sets the selected SHAPE/STAMP item's tint; null restores the theme primary.
+     * No-op without a selection or for other item types. Same overlay + debounced
+     * persist as the other discrete actions; selection is kept so colors can be
+     * compared while the swatch row stays open.
+     */
+    fun setSelectedColor(argb: Int?) {
+        val id = _selectedId.value ?: return
+        val current = editing[id] ?: _items.value.firstOrNull { it.id == id } ?: return
+        if (current.type != BoardItemType.SHAPE && current.type != BoardItemType.STAMP) return
+        if (current.colorArgb == argb) return
+        val updated = current.copy(colorArgb = argb)
+        editing[id] = updated
+        _items.value = _items.value.map { if (it.id == id) updated else it }
+        schedulePersist()
+    }
 }

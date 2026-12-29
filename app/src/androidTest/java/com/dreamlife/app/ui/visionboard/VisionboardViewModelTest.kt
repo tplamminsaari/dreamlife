@@ -499,4 +499,73 @@ class VisionboardViewModelTest {
 
         awaitUntil { repository.getItemById("m3")?.offsetX == 10f }
     }
+
+    @Test
+    fun setSelectedColor_updatesStampInMemoryAndPersists() = runBlocking {
+        val red = 0xFFE53935.toInt()
+        repository.upsertItem(BoardItem(id = "c1", type = BoardItemType.STAMP, sourceUri = "heart"))
+        val viewModel = viewModelInEditMode()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.selectItem("c1")
+        viewModel.setSelectedColor(red)
+
+        assertEquals(red, viewModel.items.value.first().colorArgb)
+        awaitUntil { repository.getItemById("c1")?.colorArgb == red }
+        // Selection is kept so colors can be compared while the row stays open.
+        assertEquals("c1", viewModel.selectedId.value)
+    }
+
+    @Test
+    fun setSelectedColor_nullRestoresThemeDefault() = runBlocking {
+        val red = 0xFFE53935.toInt()
+        repository.upsertItem(
+            BoardItem(id = "c2", type = BoardItemType.SHAPE, sourceUri = "star", colorArgb = red)
+        )
+        val viewModel = viewModelInEditMode()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.selectItem("c2")
+        viewModel.setSelectedColor(null)
+
+        assertNull(viewModel.items.value.first().colorArgb)
+        awaitUntil { repository.getItemById("c2")?.colorArgb == null }
+    }
+
+    @Test
+    fun setSelectedColor_noOpsOnTextAndImageItems() = runBlocking {
+        val red = 0xFFE53935.toInt()
+        repository.upsertItems(
+            listOf(
+                BoardItem(id = "c3", type = BoardItemType.TEXT, text = "T"),
+                BoardItem(id = "c4", type = BoardItemType.IMAGE, sourceUri = "/tmp/x.png")
+            )
+        )
+        val viewModel = viewModelInEditMode()
+        awaitUntil { viewModel.items.value.size == 2 }
+
+        viewModel.selectItem("c3")
+        viewModel.setSelectedColor(red)
+        viewModel.selectItem("c4")
+        viewModel.setSelectedColor(red)
+
+        delay(200) // longer than the debounce: nothing may be written
+        assertNull(repository.getItemById("c3")?.colorArgb)
+        assertNull(repository.getItemById("c4")?.colorArgb)
+        assertNull(viewModel.items.value.first { it.id == "c3" }.colorArgb)
+        assertNull(viewModel.items.value.first { it.id == "c4" }.colorArgb)
+    }
+
+    @Test
+    fun setSelectedColor_withoutSelection_doesNothing() = runBlocking {
+        repository.upsertItem(BoardItem(id = "c5", type = BoardItemType.STAMP, sourceUri = "bolt"))
+        val viewModel = viewModelInEditMode()
+        awaitUntil { viewModel.items.value.isNotEmpty() }
+
+        viewModel.setSelectedColor(0xFFE53935.toInt())
+
+        delay(200) // longer than the debounce: nothing may be written
+        assertNull(repository.getItemById("c5")?.colorArgb)
+        assertNull(viewModel.items.value.first().colorArgb)
+    }
 }

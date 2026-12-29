@@ -457,6 +457,72 @@ class MainActivityTest {
     }
 
     @Test
+    fun colorSwatches_recolorSelectedStampAndPersist() {
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        enterVisionboardEditMode()
+        try {
+            // Pin a stamp from the add menu; it is auto-selected.
+            composeTestRule.onNodeWithContentDescription("Add item").performClick()
+            composeTestRule.onNodeWithContentDescription("Heart").performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithContentDescription("Delete item")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+
+            // The swatch row appears for the selected stamp.
+            composeTestRule.onNodeWithContentDescription("Default color").assertIsDisplayed()
+            composeTestRule.onNodeWithContentDescription("Red").assertIsDisplayed()
+
+            val red = 0xFFE53935.toInt()
+            composeTestRule.onNodeWithContentDescription("Red").performClick()
+            // Persisted via the debounced flush (app VM uses the default debounce).
+            composeTestRule.waitUntil(5_000) {
+                runBlocking(Dispatchers.IO) {
+                    app.boardRepository.getAllItemsSnapshot()
+                        .firstOrNull { it.type == BoardItemType.STAMP }?.colorArgb == red
+                }
+            }
+
+            // Default restores the theme primary (null).
+            composeTestRule.onNodeWithContentDescription("Default color").performClick()
+            composeTestRule.waitUntil(5_000) {
+                runBlocking(Dispatchers.IO) {
+                    app.boardRepository.getAllItemsSnapshot()
+                        .firstOrNull { it.type == BoardItemType.STAMP }?.colorArgb == null
+                }
+            }
+
+            // Ending the edit session clears the selection and hides the row.
+            composeTestRule.onNodeWithContentDescription("Done editing").performClick()
+            composeTestRule.onNodeWithContentDescription("Red").assertDoesNotExist()
+        } finally {
+            runBlocking { app.boardRepository.deleteAllItems() }
+        }
+    }
+
+    @Test
+    fun colorSwatches_hiddenForNonStampSelection() {
+        val app = composeTestRule.activity.application as DreamlifeApplication
+        enterVisionboardEditMode()
+        try {
+            // Text item selected: no color row (tint applies to shapes/stamps only).
+            composeTestRule.onNodeWithContentDescription("Add item").performClick()
+            composeTestRule.onNode(hasText("Text", substring = false)).performClick()
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithText("New idea").fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.waitUntil(5_000) {
+                composeTestRule.onAllNodesWithContentDescription("Delete item")
+                    .fetchSemanticsNodes().isNotEmpty()
+            }
+            composeTestRule.onNodeWithContentDescription("Red").assertDoesNotExist()
+            composeTestRule.onNodeWithContentDescription("Default color").assertDoesNotExist()
+        } finally {
+            runBlocking { app.boardRepository.deleteAllItems() }
+        }
+    }
+
+    @Test
     fun journalCreateEntry_appearsInDayAndWeekModes() {
         val app = composeTestRule.activity.application as DreamlifeApplication
         try {
