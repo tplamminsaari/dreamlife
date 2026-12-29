@@ -10,13 +10,19 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -33,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -49,11 +56,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,6 +81,7 @@ import com.dreamlife.app.ui.export.ExportImportController
 import com.dreamlife.app.ui.export.ExportImportMenu
 import com.dreamlife.app.ui.visionboard.BoardAsset
 import com.dreamlife.app.ui.visionboard.BoardAssets
+import com.dreamlife.app.ui.visionboard.BoardColors
 import com.dreamlife.app.ui.visionboard.VisionboardCanvas
 import com.dreamlife.app.ui.visionboard.VisionboardError
 import com.dreamlife.app.ui.visionboard.VisionboardViewModel
@@ -84,9 +97,15 @@ import kotlinx.coroutines.withContext
 /** Package of the Gemini app; null launch intent means it is not installed. */
 private const val GEMINI_PACKAGE = "com.google.android.apps.bard"
 
-/** What the app bar needs to know about the selected item; derived so per-frame
- *  drag updates (offset changes) do not recompose the screen body. */
-private data class SelectedItemSummary(val id: String, val type: BoardItemType, val text: String?)
+/** What the app bar and swatch row need to know about the selected item; derived so
+ *  per-frame drag updates (offset changes) do not recompose the screen body. colorArgb
+ *  is included so the active swatch border updates when a color is picked. */
+private data class SelectedItemSummary(
+    val id: String,
+    val type: BoardItemType,
+    val text: String?,
+    val colorArgb: Int?
+)
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -107,7 +126,7 @@ fun VisionboardScreen(
     val selectedItem by remember {
         derivedStateOf {
             itemsState.value.firstOrNull { it.id == selectedId }
-                ?.let { SelectedItemSummary(it.id, it.type, it.text) }
+                ?.let { SelectedItemSummary(it.id, it.type, it.text, it.colorArgb) }
         }
     }
     val error by viewModel.error.collectAsState()
@@ -377,6 +396,24 @@ fun VisionboardScreen(
                 }
             )
         }
+        // Tint palette for the selected shape/stamp. Bottom-anchored so the app bar
+        // keeps its current actions; shown only in edit mode with a SHAPE/STAMP
+        // selected (the ViewModel guards the same types on write).
+        AnimatedVisibility(
+            visible = editMode && selectedItem?.let {
+                it.type == BoardItemType.SHAPE || it.type == BoardItemType.STAMP
+            } == true,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(),
+            enter = slideInVertically { it },
+            exit = slideOutVertically { it }
+        ) {
+            ColorSwatchRow(
+                selectedArgb = selectedItem?.colorArgb,
+                onColorSelected = { viewModel.setSelectedColor(it) }
+            )
+        }
     }
 
     if (pendingDelete) {
@@ -463,6 +500,61 @@ private fun AssetGridCell(asset: BoardAsset, onClick: () -> Unit) {
             modifier = Modifier.size(24.dp),
             colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary)
         )
+    }
+}
+
+/**
+ * Bottom tint palette for the selected shape/stamp. The active swatch gets a thick
+ * border; "Default color" (null) restores the theme primary. The container consumes
+ * all pointer events so taps on the row never reach the board detectors underneath
+ * (they require unconsumed events, so a row tap cannot pan or deselect the board).
+ */
+@Composable
+private fun ColorSwatchRow(selectedArgb: Int?, onColorSelected: (Int?) -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        shadowElevation = 4.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent().changes.forEach { it.consume() }
+                    }
+                }
+            }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            BoardColors.palette.forEach { swatch ->
+                val label = stringResource(swatch.labelRes)
+                val active = swatch.argb == selectedArgb
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .background(
+                            swatch.argb?.let { Color(it) } ?: MaterialTheme.colorScheme.primary
+                        )
+                        .border(
+                            width = if (active) 3.dp else 1.dp,
+                            color = if (active) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.outline
+                            },
+                            shape = CircleShape
+                        )
+                        .clickable { onColorSelected(swatch.argb) }
+                        .semantics { contentDescription = label }
+                )
+            }
+        }
     }
 }
 

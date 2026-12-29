@@ -48,7 +48,8 @@ class DreamlifeApplication : Application() {
             applicationContext,
             AppDatabase::class.java,
             DATABASE_NAME
-        ).build()
+        ).addMigrations(AppDatabase.MIGRATION_1_2)
+            .build()
     }
 
     val boardRepository: BoardRepository by lazy {

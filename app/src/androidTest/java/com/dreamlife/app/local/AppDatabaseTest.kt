@@ -114,6 +114,20 @@ class AppDatabaseTest {
     }
 
     @Test
+    fun boardItem_colorArgb_roundTrips() = runBlocking {
+        val tinted = BoardItem(
+            type = BoardItemType.STAMP, sourceUri = "heart", colorArgb = 0xFFE53935.toInt()
+        )
+        boardItemDao.upsert(tinted)
+        assertEquals(tinted.colorArgb, boardItemDao.getById(tinted.id)?.colorArgb)
+
+        // Null (theme default) must round-trip as null, not 0.
+        val default = BoardItem(type = BoardItemType.STAMP, sourceUri = "bolt")
+        boardItemDao.upsert(default)
+        assertNull(boardItemDao.getById(default.id)?.colorArgb)
+    }
+
+    @Test
     fun boardItem_upsertAllAndDeleteAll() = runBlocking {
         val items = listOf(
             BoardItem(type = BoardItemType.TEXT, text = "A"),

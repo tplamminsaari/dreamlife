@@ -82,4 +82,20 @@ class VisionboardPersistenceTest {
         assertNull(BoardRepository(reopened.boardItemDao()).getItemById("b2"))
         reopened.close()
     }
+
+    @Test
+    fun itemColor_survivesDatabaseReopen() = runBlocking {
+        val db = openDb()
+        val repository = BoardRepository(db.boardItemDao())
+        val red = 0xFFE53935.toInt()
+        repository.upsertItem(
+            BoardItem(id = "c1", type = BoardItemType.STAMP, sourceUri = "heart", colorArgb = red)
+        )
+        db.close()
+
+        val reopened = openDb()
+        val restored = BoardRepository(reopened.boardItemDao()).getItemById("c1")
+        assertEquals(red, restored?.colorArgb ?: 0)
+        reopened.close()
+    }
 }

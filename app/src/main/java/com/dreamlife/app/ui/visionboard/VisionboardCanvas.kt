@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
@@ -319,7 +320,10 @@ private fun ItemContent(item: BoardItem, selected: Boolean) {
                             modifier = Modifier
                                 .size(72.dp)
                                 .padding(12.dp),
-                            colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.primary)
+                            colorFilter = ColorFilter.tint(
+                                item.colorArgb?.let { Color(it) }
+                                    ?: MaterialTheme.colorScheme.primary
+                            )
                         )
                     } else {
                         // Persisted asset name no longer resolves (asset removed in an
